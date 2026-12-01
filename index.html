@@ -38,6 +38,16 @@ td.note{color:var(--muted)}
 .nouveau td{animation:flash 2.5s ease-out}
 @keyframes flash{from{background:color-mix(in srgb,var(--mark) 30%,transparent)}to{background:transparent}}
 @media (prefers-reduced-motion:reduce){.nouveau td{animation:none}}
+/* MODE INVITÉ : le timecode en direct de Mathieu, en très grand */
+.direct{background:var(--tc-bg);color:var(--tc-fg);border-radius:12px;padding:14px 16px 18px;text-align:center}
+.direct .etiq{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#e5484d;font-weight:700}
+.direct .etiq.pause{color:#8a96a3}
+.direct .tc{font-family:var(--f-tc);font-variant-numeric:tabular-nums;font-weight:700;font-size:clamp(40px,15vw,140px);line-height:1.05;margin:6px 0}
+.direct .morceau{color:#fff;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.direct .cd{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:10px;color:#9aa6b2;min-height:56px}
+.direct .cd b{font-family:var(--f-tc);font-size:44px;min-width:1.6em;color:#9aa6b2}
+.direct .cd.count b{color:#ffb23e}
+.direct .cd.top b{color:#fff;background:#e5484d;border-radius:8px;padding:0 10px}
 </style>
 </head>
 <body>
@@ -47,6 +57,12 @@ td.note{color:var(--muted)}
     <h1 id="titre">Chargement…</h1>
     <div class="maj" id="maj"></div>
   </header>
+  <section class="direct" id="direct" hidden aria-live="off">
+    <div class="etiq" id="dEtiq">● En direct</div>
+    <div class="tc" id="dTc">--:--:--:--</div>
+    <div class="morceau" id="dMorceau"></div>
+    <div class="cd" id="dCd"><b id="dNum">–</b><span id="dNom"></span></div>
+  </section>
   <div id="contenu"></div>
 </div>
 <script>
@@ -109,7 +125,59 @@ async function charger() {
   return true;
 }
 function horloge() { if (majLe) $("maj").innerHTML = ""; if (majLe) { $("maj").append("Mis à jour ", el("b", null, depuis(majLe)), " · actualisation automatique"); } }
+// ---------- Direct ----------
+// L'app n'envoie sa position qu'à chaque lecture/pause/saut : ici on fait avancer le TC à partir de ce point.
+// shortcut: on suppose les horloges du téléphone et de l'invité à l'heure (réglage automatique), écart de quelques
+// centièmes ; si un jour les invités voient un décalage, estimer l'écart d'horloge avec l'heure du serveur.
+const pad = n => String(n).padStart(2, "0");
+function framesToTC(f, r) { // même calcul SMPTE que l'app (drop frame compris)
+  const n = Math.round(r.num / r.den), d = Math.round(n / 15);
+  const perDay = r.df ? (n * 600 - d * 9) * 144 : n * 86400;
+  f = ((Math.floor(f) % perDay) + perDay) % perDay;
+  if (r.df) { const per10 = n * 600 - d * 9, per1 = n * 60 - d, tens = Math.floor(f / per10), rem = f % per10;
+    f += d * 9 * tens + (rem > d ? d * Math.floor((rem - d) / per1) : 0); }
+  const ff = f % n, sec = Math.floor(f / n) % 60, m = Math.floor(f / (n * 60)) % 60, h = Math.floor(f / (n * 3600)) % 24;
+  return `${pad(h)}:${pad(m)}:${pad(sec)}${r.df ? ";" : ":"}${pad(ff)}`;
+}
+console.assert(framesToTC(1800, { num: 30000, den: 1001, df: true }) === "00:01:00;02", "drop frame");
+let direct = null, directMaj = 0;
+function recevoirDirect(row) { if (row?.etat) { direct = row.etat; directMaj = Date.parse(row.maj) || Date.now(); } }
+function dessinerDirect() {
+  const box = $("direct"), e = direct;
+  const vivant = e && e.on && Date.now() - Math.max(directMaj, e.a) < 30000; // plus de nouvelles depuis 30 s : direct coupé
+  box.hidden = !vivant;
+  if (vivant) {
+    let t = e.t + (e.v ? (Date.now() - e.a) / 1000 * e.v : 0);
+    t = Math.max(0, e.dur ? Math.min(e.dur, t) : t);
+    const r = e.r, joue = !!e.v && t > 0 && (!e.dur || t < e.dur);
+    $("dTc").textContent = framesToTC(e.sf + Math.floor(t * r.num / r.den + 1e-6), r);
+    $("dMorceau").textContent = e.morceau || "";
+    $("dEtiq").textContent = joue ? "● En direct" : "En direct · à l'arrêt"; $("dEtiq").className = "etiq" + (joue ? "" : " pause");
+    const m = e.marqueurs || [], next = m.find(k => k.t > t + 1e-6); let prev = null; for (const k of m) if (k.t <= t + 1e-6) prev = k;
+    let etat = "", num = "–", nom = next ? next.nom : "Aucun marqueur à venir";
+    if (joue && prev && t - prev.t < 0.9) { etat = "top"; num = "TOP"; nom = prev.nom; }
+    else if (next && next.t - t <= 5) { etat = "count"; num = String(Math.ceil(next.t - t - 1e-6)); }
+    $("dCd").className = "cd" + (etat ? " " + etat : ""); $("dNum").textContent = num; $("dNom").textContent = nom;
+  }
+  requestAnimationFrame(dessinerDirect);
+}
+async function brancherDirect() {
+  const API_DIRECT = API.replace("time_code_rapports", "time_code_direct");
+  const lireDirect = () => fetch(`${API_DIRECT}?id=eq.${id}&select=etat,maj`, { headers: { apikey: CLE_PUBLIQUE }, cache: "no-store" })
+    .then(r => r.ok ? r.json() : []).then(([row]) => recevoirDirect(row)).catch(() => {});
+  await lireDirect();
+  dessinerDirect();
+  try {
+    const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm");
+    createClient(API.split("/rest/")[0], CLE_PUBLIQUE).channel("direct-" + id)
+      .on("postgres_changes", { event: "*", schema: "public", table: "time_code_direct", filter: `id=eq.${id}` }, p => recevoirDirect(p.new))
+      .subscribe(st => { if (st === "SUBSCRIBED") lireDirect(); });
+  } catch (e) {}
+  setInterval(lireDirect, 5000); // filet si le temps réel est coupé (réseau d'entreprise, veille du téléphone)
+}
+
 (async () => {
+  if (/^[a-z0-9]{12,40}$/.test(id)) brancherDirect();
   if (await charger()) { horloge(); setInterval(async () => { await charger(); horloge(); }, 15000); setInterval(horloge, 20000); }
 })();
 </script>
