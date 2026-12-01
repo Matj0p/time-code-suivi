@@ -1,0 +1,1226 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Time Code</title>
+<style>
+/* TOUT EST LOCAL : aucune police, aucun script, aucun son ne vient d'internet. La page marche hors ligne, sans délai.
+   Mise en page : le timecode géant et le compte à rebours en haut, la forme d'onde, puis la liste des marqueurs. */
+:root{
+  --bg:#eef0f2; --panel:#ffffff; --line:#d5d9de; --fg:#1b2026; --muted:#5d6670;
+  --wave:#7d8a99; --wave-bg:#f6f7f9; --accent:#c26a00; --accent-fg:#ffffff;
+  --mark:#0f7c82; --danger:#b3261e;
+  --tc-bg:#0d1014; --tc-fg:#ffb23e; --tc-dim:#5f6b77; --tc-sub:#c9d2db; --top:#e5322d;
+  --f-ui:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  --f-tc:"SF Mono",ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#101418; --panel:#181d23; --line:#2a323b; --fg:#e4e8ec; --muted:#93a0ad;
+  --wave:#6f8296; --wave-bg:#12171c; --accent:#f0a030; --accent-fg:#14181d;
+  --mark:#3fc1c8; --danger:#ff7a70; color-scheme:dark}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-ui);font-size:14px;
+  padding:calc(16px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(24px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+  max-width:1400px;margin-inline:auto}
+h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.02em}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0;font-weight:600}
+button,select,input{font:inherit;color:inherit}
+button,select{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+button:hover,select:hover{border-color:var(--muted)}
+button.primary{background:var(--accent);color:var(--accent-fg);border-color:var(--accent);font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,canvas:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 8px;min-width:0}
+.lat{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
+.lat input{width:5.5em;font-family:var(--f-tc)}
+#proj{font-weight:600;max-width:16em}
+#projNom{width:14em}
+button.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.nav{all:unset;cursor:pointer;color:var(--tc-sub);border:1px solid #2a323b;border-radius:6px;padding:0 10px;min-width:28px;text-align:center;font-size:16px;line-height:26px}
+.morceau{display:flex;align-items:center;justify-content:center;gap:10px;flex:1 1 100%;min-width:0}
+.morceau b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav:focus-visible{outline:2px solid var(--tc-fg)}
+@media (pointer:coarse){.nav{line-height:34px;min-width:44px;font-size:20px;flex:none}}
+.tc-in{font-family:var(--f-tc);font-variant-numeric:tabular-nums;width:9.5em}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.bar .grp{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+header{margin-bottom:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.main{display:flex;flex-direction:column;gap:12px}
+
+/* Écran timecode + compte à rebours */
+.screen{background:var(--tc-bg);color:var(--tc-fg);border-radius:12px;display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,24%);overflow:hidden}
+@media (max-width:700px){.screen{grid-template-columns:minmax(0,1fr)}}
+.tcbox{padding:20px 16px 14px;text-align:center;min-width:0}
+.big{all:unset;display:block;width:100%;cursor:text;font-family:var(--f-tc);font-weight:700;font-variant-numeric:tabular-nums;
+  font-size:clamp(40px,10.5vw,150px);line-height:1;letter-spacing:.01em;white-space:nowrap;color:var(--tc-fg)}
+.big:focus-visible{outline:2px solid var(--tc-fg);outline-offset:4px;border-radius:6px}
+.big-edit{width:100%;text-align:center;font-family:var(--f-tc);font-weight:700;font-size:clamp(40px,10.5vw,150px);line-height:1;
+  background:transparent;color:#fff;border:0;border-bottom:2px solid var(--tc-fg);border-radius:0;padding:0}
+.sub{display:flex;justify-content:center;gap:18px;flex-wrap:wrap;margin-top:12px;font-family:var(--f-tc);font-size:13px;color:var(--tc-dim)}
+.sub b{color:var(--tc-sub);font-weight:500;overflow-wrap:anywhere}
+.cd{border-left:1px solid #222a33;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:14px;text-align:center;transition:background .12s}
+@media (max-width:700px){.cd{border-left:0;border-top:1px solid #222a33}}
+.cd-num{font-family:var(--f-tc);font-weight:700;font-size:clamp(56px,9vw,140px);line-height:1;color:var(--tc-dim);font-variant-numeric:tabular-nums}
+.cd-name{font-size:14px;color:var(--tc-sub);max-width:100%;overflow-wrap:anywhere}
+.cd-rem{font-family:var(--f-tc);font-size:13px;color:var(--tc-dim)}
+.cd.count .cd-num{color:#fff}
+.cd.count{background:#3a2a0c}
+.cd.top{background:var(--top)}
+.cd.top .cd-num,.cd.top .cd-name,.cd.top .cd-rem{color:#fff}
+
+canvas#wave{display:block;width:100%;height:170px;background:var(--wave-bg);border:1px solid var(--line);border-radius:8px;touch-action:none;cursor:text}
+.transport{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
+.transport button{min-width:52px}
+.transport #bPlay{min-width:90px;font-size:18px}
+.keys{font-size:12px;color:var(--muted);line-height:1.8;margin:0;text-align:center}
+kbd{font-family:var(--f-tc);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--panel)}
+
+/* DEUX ÉCRANS (demande de Mathieu) : la liste des chansons sert à CHOISIR ; une fois une chanson ouverte,
+   on ne voit plus qu'elle : timecode + forme d'onde tout de suite, « ‹ Chansons » pour revenir. */
+body.vue-liste .main{display:none}
+body.vue-chanson #pnlListe{display:none}
+.retour{display:none}
+body.vue-chanson .retour{display:inline-block;font-weight:600}
+body.vue-chanson h1,body.vue-chanson #proj,body.vue-chanson #fps,body.vue-chanson .lat,body.vue-chanson #bImport{display:none!important}
+#pnlListe{margin-bottom:12px}
+.songs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.song{border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;gap:8px 12px;align-items:center;cursor:pointer;flex-wrap:wrap;max-width:100%}
+.song:hover{border-color:var(--accent)}
+.song .info{display:flex;flex-direction:column;gap:2px;flex:1 1 100%;min-width:0}
+.song .name{font-weight:600;font-size:16px;overflow-wrap:anywhere}
+@media (min-width:600px){.song .info{flex-basis:12em}}
+.song .meta{font-size:12px;color:var(--muted);font-family:var(--f-tc)}
+.song label{font-size:12px;color:var(--muted)}
+.missing{color:var(--danger);font-size:12px}
+.song button{padding:2px 8px}
+
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600;padding:6px;border-bottom:1px solid var(--line)}
+td{padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+td input{width:100%}
+td.n{font-family:var(--f-tc);color:var(--muted);width:2.5em}
+td.act{white-space:nowrap;width:1%}
+tr.cur td{background:color-mix(in srgb,var(--mark) 14%,transparent)}
+.empty{color:var(--muted);padding:14px 6px}
+.toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:8px;max-width:calc(100% - 32px);font-size:13px;z-index:20}
+.drop{position:fixed;inset:0;background:color-mix(in srgb,var(--accent) 18%,transparent);border:3px dashed var(--accent);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:600;z-index:30;pointer-events:none}
+.exp textarea{width:100%;min-height:120px;font-family:var(--f-tc);font-size:12px;background:var(--wave-bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px}
+[hidden]{display:none!important}
+canvas,button,.big{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+/* AU DOIGT (iPhone) : pas de clavier, donc boutons de zoom visibles, aide clavier masquée, cibles plus grandes */
+.touch-only{display:none}
+@media (pointer:coarse){
+  .touch-only{display:inline-block}
+  label.touch-only{display:inline-flex;align-items:center;gap:8px}
+  .lat input[type=checkbox]{width:22px;height:22px;margin:0}
+  .keys:not(.touch-only){display:none}
+  button,select{min-height:42px}
+  input{font-size:16px}
+  canvas#wave{height:150px}
+  .cd{flex-direction:row;flex-wrap:wrap;gap:4px 14px;padding:10px 14px}
+  .cd-num{font-size:64px}
+}
+/* PAYSAGE SUR TÉLÉPHONE : le timecode prend l'écran, le rebours des tops reste sur le côté, et la forme d'onde
+   défile en bas sous une tête de lecture fixe. On se promène en glissant le doigt ; une touche = lecture / pause. */
+.jog-hint{display:none}
+@media (pointer:coarse) and (orientation:landscape){
+  :root{--wave-bg:#12171c;--panel:#181d23;--line:#2a323b;--muted:#93a0ad;--wave:#6f8296;--mark:#3fc1c8}
+  body.vue-chanson header,body.vue-chanson .toast,#pnlMarques,body.vue-chanson #expBox{display:none!important}
+  .main{position:fixed;inset:0;z-index:40;background:var(--tc-bg);display:grid;grid-template-rows:minmax(0,1fr) 32vh;gap:0;touch-action:none}
+  .screen{border-radius:0;grid-template-columns:minmax(0,1fr) 27%;min-height:0}
+  .tcbox{display:flex;flex-direction:column;justify-content:center;gap:4px;
+    padding:env(safe-area-inset-top,0px) 12px 0 max(16px,env(safe-area-inset-left,0px))}
+  .big,.big-edit{font-size:9.6vw}
+  .cd{border-left:1px solid #222a33;border-top:0;flex-direction:column;flex-wrap:nowrap;padding-right:max(14px,env(safe-area-inset-right,0px))}
+  .cd-num{font-size:24vh}
+  .jog-hint{display:block;margin-top:8px;font-size:12px;color:var(--tc-dim)}
+  #pnlOnde{background:var(--tc-bg);border:0;border-radius:0;gap:0;
+    padding:6px max(16px,env(safe-area-inset-right,0px)) max(8px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+  #pnlOnde > :not(canvas){display:none!important}
+  canvas#wave{flex:1;min-height:0;height:auto;border:0}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+body.en-direct #cadence::after{content:" · ● direct";color:#e5484d;font-weight:600}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <button class="retour" id="retour" aria-label="Revenir à la liste des chansons">‹ Chansons</button>
+  <h1>Time Code</h1>
+  <div class="grp">
+    <select id="proj" aria-label="Projet"></select>
+    <input id="projNom" hidden aria-label="Nom du projet" placeholder="Nom du projet">
+    <button id="projDel" hidden class="danger"></button>
+    <select id="fps" aria-label="Cadence du projet"></select>
+    <label class="lat" title="Retard de l'enceinte ou du casque Bluetooth : le timecode et les tops se recalent sur ce que l'on entend">Retard Bluetooth
+      <input id="lat" type="number" min="0" max="2000" step="10" inputmode="numeric"> ms</label>
+    <label class="lat" title="Décompte avant le début du morceau quand on lance la lecture depuis le début (0 = aucun)">Pré-roll
+      <input id="pre" type="number" min="0" max="60" step="1" inputmode="numeric"> s</label>
+    <label class="lat touch-only" title="Inverse le sens du glisser au doigt en mode paysage"><input id="inv" type="checkbox"> Glisser inversé</label>
+    <button id="bImport" class="primary">Importer</button>
+    <input id="fileIn" type="file" multiple hidden
+      accept="audio/*,.wav,.mp3,.aif,.aiff,.m4a,.flac,.ogg,.csv,.txt,.edl,.tsv">
+    <select id="exp" aria-label="Exporter les marqueurs">
+      <option value="">Exporter…</option>
+      <option value="csv">CSV (Excel, Numbers)</option>
+      <option value="edl">EDL DaVinci Resolve</option>
+      <option value="avid">Marqueurs Avid</option>
+      <option value="copy">Copier la liste</option>
+      <option value="publier">Publier en ligne (lien de suivi)</option>
+      <option value="direct" id="optDirect">Direct pour les invités</option>
+    </select>
+  </div>
+</header>
+
+<div class="exp panel" id="expBox" hidden>
+  <label for="expText" id="expLabel"></label>
+  <textarea id="expText" readonly></textarea>
+</div>
+<div class="panel" id="pnlListe">
+  <h2>Chansons du projet</h2>
+  <ul class="songs" id="songs"></ul>
+</div>
+<div class="main">
+  <div class="screen">
+    <div class="tcbox">
+      <button class="big" id="tcBig" title="Cliquer pour taper un timecode et y aller">00:00:00:00</button>
+      <input class="big-edit" id="tcEdit" hidden aria-label="Aller au timecode" inputmode="numeric">
+      <div class="jog-hint">Glissez à droite ou à gauche pour vous déplacer — lentement : image par image, vite : plus loin · touchez pour lire</div>
+      <div class="sub">
+        <span class="morceau"><button class="nav" id="songPrev" aria-label="Morceau précédent" title="Morceau précédent (Page ↑)">‹</button>
+          <b id="songName">—</b>
+          <button class="nav" id="songNext" aria-label="Morceau suivant" title="Morceau suivant (Page ↓)">›</button></span>
+        <span id="cadence"></span>
+        <span id="speed"></span>
+      </div>
+    </div>
+    <div class="cd" id="cd" aria-live="off">
+      <div class="cd-num" id="cdNum">–</div>
+      <div class="cd-name" id="cdName">Aucun marqueur à venir</div>
+      <div class="cd-rem" id="cdRem"></div>
+    </div>
+  </div>
+
+  <div class="panel" id="pnlOnde">
+    <canvas id="wave" tabindex="0" aria-label="Forme d'onde : cliquez ou glissez pour vous déplacer"></canvas>
+    <div class="transport">
+      <button id="bPrevF" title="Image précédente (←)" aria-label="Image précédente">◀ 1 i</button>
+      <button id="bPlay" class="primary" title="Lecture / pause (Espace)" aria-label="Lecture">▶</button>
+      <button id="bNextF" title="Image suivante (→)" aria-label="Image suivante">1 i ▶</button>
+      <button id="bMark" title="Poser un marqueur ici (M)">+ Marqueur</button>
+      <button id="bZoomOut" class="touch-only" aria-label="Dézoomer">−</button>
+      <button id="bZoomIn" class="touch-only" aria-label="Zoomer">+</button>
+    </div>
+    <p class="keys touch-only">Glissez sur l'onde pour vous déplacer · pincez pour zoomer · touchez pour lire ou mettre en pause · appui long sur un marqueur pour le déplacer</p>
+    <p class="keys">
+      <kbd>Espace</kbd> lecture · <kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> arrière / stop / avant (plusieurs appuis = plus vite) ·
+      <kbd>←</kbd><kbd>→</kbd> une image (<kbd>Maj</kbd> : une seconde) · <kbd>↑</kbd><kbd>↓</kbd> marqueur précédent / suivant ·
+      <kbd>M</kbd> marqueur (glissez-le sur l'onde pour le déplacer) · <kbd>+</kbd><kbd>−</kbd> zoom · cliquez sur le timecode pour en taper un
+    </p>
+  </div>
+
+  <div class="panel" id="pnlMarques">
+    <h2>Marqueurs</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th>#</th><th>Timecode</th><th>Nom / événement</th><th>Note</th><th></th></tr></thead>
+        <tbody id="marks"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="drop" id="drop" hidden>Déposez le son ou la liste de marqueurs</div>
+<div class="toast" id="toast" hidden></div>
+<audio id="audio" preload="auto"></audio>
+
+<script>
+"use strict";
+// ---------- Cadences et calculs de timecode ----------
+const RATES = [
+  {id:"23.976", label:"23,976", num:24000, den:1001},
+  {id:"24", label:"24", num:24, den:1},
+  {id:"25", label:"25", num:25, den:1},
+  {id:"29.97", label:"29,97 NDF", num:30000, den:1001},
+  {id:"29.97df", label:"29,97 DF", num:30000, den:1001, df:true},
+  {id:"30", label:"30", num:30, den:1},
+  {id:"47.952", label:"47,952", num:48000, den:1001},
+  {id:"48", label:"48", num:48, den:1},
+  {id:"50", label:"50", num:50, den:1},
+  {id:"59.94", label:"59,94 NDF", num:60000, den:1001},
+  {id:"59.94df", label:"59,94 DF", num:60000, den:1001, df:true},
+  {id:"60", label:"60", num:60, den:1},
+];
+const rateOf = id => RATES.find(r => r.id === id) || RATES[2];
+const nom = r => Math.round(r.num / r.den);
+const pad = n => String(n).padStart(2, "0");
+
+// POURQUOI LE DROP FRAME : en 29,97/59,94 on saute des NUMÉROS d'image (jamais des images) chaque minute sauf
+// toutes les dix, pour que le TC reste calé sur l'heure réelle. Algorithme SMPTE standard.
+function framesToTC(f, r) {
+  const n = nom(r), d = Math.round(n / 15);
+  const perDay = r.df ? (n * 600 - d * 9) * 144 : n * 86400;
+  f = ((Math.floor(f) % perDay) + perDay) % perDay;
+  if (r.df) {
+    const per10 = n * 600 - d * 9, per1 = n * 60 - d;
+    const tens = Math.floor(f / per10), rem = f % per10;
+    f += d * 9 * tens + (rem > d ? d * Math.floor((rem - d) / per1) : 0);
+  }
+  const ff = f % n, s = Math.floor(f / n) % 60, m = Math.floor(f / (n * 60)) % 60, h = Math.floor(f / (n * 3600)) % 24;
+  return `${pad(h)}:${pad(m)}:${pad(s)}${r.df ? ";" : ":"}${pad(ff)}`;
+}
+function hmsfToFrames(h, m, s, ff, r) {
+  const n = nom(r), d = Math.round(n / 15);
+  let total = ((h * 60 + m) * 60 + s) * n + ff;
+  if (r.df) { const mins = h * 60 + m; total -= d * (mins - Math.floor(mins / 10)); }
+  return total;
+}
+// Accepte "01:00:00:00", "01:00:00;00", ou des chiffres tapés à la suite comme sur un banc ("1000000" → 01:00:00:00).
+function parseTC(str, r) {
+  str = String(str || "").trim();
+  let m = str.match(/^(\d{1,2})[:;.](\d{1,2})[:;.](\d{1,2})[:;.](\d{1,2})$/);
+  if (!m && /^\d{1,8}$/.test(str)) { const p = str.padStart(8, "0"); m = [null, p.slice(0,2), p.slice(2,4), p.slice(4,6), p.slice(6,8)]; }
+  if (!m) return null;
+  const [h, mi, s, ff] = m.slice(1).map(Number);
+  if (h > 23 || mi > 59 || s > 59 || ff >= nom(r)) return null;
+  return hmsfToFrames(h, mi, s, ff, r);
+}
+const secToFrame = (t, r) => Math.floor(t * r.num / r.den + 1e-6);
+const frameToSec = (f, r) => f * r.den / r.num;
+
+// AUTO-CONTRÔLE des calculs de TC : un échec s'affiche dans la console du navigateur.
+(function selfTest() {
+  const df = rateOf("29.97df"), df60 = rateOf("59.94df"), p = rateOf("25");
+  console.assert(framesToTC(1800, df) === "00:01:00;02", "DF 1 min");
+  console.assert(framesToTC(17982, df) === "00:10:00;00", "DF 10 min");
+  console.assert(framesToTC(hmsfToFrames(1,0,0,0,p), p) === "01:00:00:00", "25 i/s 1 h");
+  console.assert(parseTC("1000000", p) === 90000, "saisie en chiffres");
+  for (const r of [df, df60, p, rateOf("23.976")]) for (let f = 0; f < 200000; f += 37) {
+    const tc = framesToTC(f, r), back = parseTC(tc, r);
+    if (back !== f) { console.assert(false, "aller-retour", r.id, f, tc, back); break; }
+  }
+})();
+
+// ---------- État du projet (gardé dans ce navigateur, sur cet ordinateur) ----------
+const KEY = "time-code-v1";
+const COUNT_FROM = 5; // compte à rebours 5-4-3-2-1 avant chaque marqueur
+const uid = () => Math.random().toString(36).slice(2, 10);
+// PLUSIEURS PROJETS : chacun a sa cadence, ses morceaux, ses marqueurs et son lien de suivi.
+// Le retard Bluetooth et le sens du glisser sont des réglages de l'appareil, communs à tous les projets.
+let store = { current: null, projects: [] };
+try {
+  const s = JSON.parse(localStorage.getItem(KEY));
+  if (s && Array.isArray(s.projects)) store = s;
+  else if (s && Array.isArray(s.songs)) { // ancienne sauvegarde (un seul projet) : on la reprend telle quelle
+    const { latency, invJog, ...p } = s;
+    store = { current: "p1", latency, invJog, projects: [{ id: "p1", nom: "Mon projet", ...p }] };
+  }
+} catch (e) {}
+if (!store.projects.length) store.projects.push({ id: uid(), nom: "Mon projet", fps: "25", current: null, songs: [] });
+let project = store.projects.find(p => p.id === store.current) || store.projects[0];
+store.current = project.id;
+let direct = false, directH = 0, rapportH = 0; // mode invité et lien de suivi (voir plus bas)
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} envoyerDirect(); republierPlusTard(); };
+const media = new Map(); // id du morceau → { url, peaks, pps, duration }
+
+// LES SONS SONT GARDÉS SUR L'APPAREIL (base locale du navigateur / de l'app) : en rouvrant Time Code on retrouve
+// chaque morceau avec son son, sans réimporter. Rien ne part sur internet.
+const sons = (() => {
+  let ouverture;
+  const base = () => ouverture ||= new Promise((ok, ko) => {
+    const r = indexedDB.open("time-code-sons", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("sons");
+    r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+  });
+  const tx = async (mode, fn) => {
+    const db = await base();
+    return new Promise((ok, ko) => { const t = db.transaction("sons", mode); const q = fn(t.objectStore("sons")); t.oncomplete = () => ok(q.result); t.onerror = () => ko(t.error); });
+  };
+  return {
+    mettre: (id, v) => tx("readwrite", st => st.put(v, id)).catch(() => {}),
+    lire: id => tx("readonly", st => st.get(id)).catch(() => null),
+    effacer: id => tx("readwrite", st => st.delete(id)).catch(() => {}),
+  };
+})();
+const essayes = new Set();
+async function retrouverSon(id) { // charge le son gardé d'un morceau, une seule tentative par ouverture
+  if (media.has(id) || essayes.has(id)) return false;
+  essayes.add(id);
+  const v = await sons.lire(id);
+  if (!v?.buf) return false;
+  try { media.set(id, { url: URL.createObjectURL(new Blob([v.buf], { type: v.type || "audio/wav" })), ...(await analyse(v.buf)) }); return true; }
+  catch (e) { return false; }
+}
+const R = () => rateOf(project.fps);
+const song = () => project.songs.find(s => s.id === project.current) || null;
+const startFrames = s => s ? (parseTC(s.start, R()) ?? 0) : 0;
+const sorted = s => (s?.markers || []).slice().sort((a, b) => a.t - b.t);
+
+const $ = id => document.getElementById(id);
+const audio = $("audio");
+const canvas = $("wave"), ctx2 = canvas.getContext("2d");
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 4000);
+}
+
+// ---------- Son : import et forme d'onde ----------
+let actx = null;
+async function analyse(buf) {
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  const ab = await actx.decodeAudioData(buf.slice(0));
+  const pps = 200; // 200 pics par seconde : assez fin pour zoomer jusqu'à l'image
+  const len = Math.ceil(ab.duration * pps), peaks = new Float32Array(len), step = ab.sampleRate / pps;
+  for (let c = 0; c < ab.numberOfChannels; c++) {
+    const d = ab.getChannelData(c);
+    for (let i = 0; i < len; i++) {
+      let mx = 0; const a = Math.floor(i * step), b = Math.min(d.length, Math.floor((i + 1) * step));
+      for (let j = a; j < b; j++) { const v = d[j] < 0 ? -d[j] : d[j]; if (v > mx) mx = v; }
+      if (mx > peaks[i]) peaks[i] = mx;
+    }
+  }
+  return { peaks, pps, duration: ab.duration };
+}
+const isAudio = f => f.type.startsWith("audio/") || /\.(wav|mp3|aiff?|m4a|flac|ogg|caf)$/i.test(f.name);
+
+async function importAudio(file) {
+  try {
+    const buf = await file.arrayBuffer();
+    const info = await analyse(buf);
+    // Un morceau du même nom dans ce projet reçoit le nouveau son et garde ses marqueurs.
+    let s = project.songs.find(x => x.name === file.name);
+    if (!s) { s = { id: uid(), name: file.name, start: "01:00:00:00", markers: [] }; project.songs.push(s); }
+    const ancien = media.get(s.id); if (ancien) URL.revokeObjectURL(ancien.url);
+    media.set(s.id, { url: URL.createObjectURL(file), ...info });
+    sons.mettre(s.id, { buf, type: file.type || "audio/wav", name: file.name });
+    save(); ouvrir(s.id);
+  } catch (e) {
+    toast(`Impossible de lire « ${file.name} » : ce format audio n'est pas pris en charge par le navigateur. Essayez un WAV, AIFF ou MP3.`);
+  }
+}
+async function importFiles(files) {
+  for (const f of files) isAudio(f) ? await importAudio(f) : await importMarkers(f);
+}
+
+// Morceau d'exemple fabriqué sur place (pas de téléchargement), pour essayer l'outil dès l'ouverture.
+function demoWav() {
+  const sr = 22050, dur = 32, n = sr * dur, d = new Float32Array(n), notes = [55, 65.4, 49, 73.4];
+  for (let i = 0; i < n; i++) {
+    const t = i / sr, beat = t % 0.5, bar = Math.floor(t / 4) % 4;
+    let v = Math.sin(2 * Math.PI * 60 * beat) * Math.exp(-beat * 18) * 0.8;
+    v += Math.sin(2 * Math.PI * notes[bar] * 2 * t) * 0.25 * (t > 8 ? 1 : t / 8);
+    if (t > 16) v += (Math.random() * 2 - 1) * Math.exp(-((t + 0.25) % 0.5) * 30) * 0.3;
+    d[i] = Math.max(-1, Math.min(1, v * (t > 28 ? (dur - t) / 4 : 1)));
+  }
+  const ab = new ArrayBuffer(44 + n * 2), v = new DataView(ab);
+  const w = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true);
+  v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, d[i] * 32767, true);
+  return ab;
+}
+async function loadDemo() {
+  const tous = store.projects.flatMap(p => p.songs);
+  let s = tous.find(x => x.demo);
+  if (!s && tous.length) return; // l'exemple n'apparaît qu'au tout premier lancement
+  const ou = store.projects.find(p => p.songs.includes(s)) || project;
+  if (!s) {
+    s = { id: uid(), demo: true, name: "Exemple (son de démonstration)", start: "01:00:00:00", markers: [
+      { id: uid(), t: 8, name: "Entrée basse", note: "Exemple" },
+      { id: uid(), t: 16, name: "Entrée charley", note: "Exemple" },
+      { id: uid(), t: 28, name: "Fondu de fin", note: "Exemple" } ] };
+    project.songs.push(s); project.current = s.id;
+  }
+  if (ou !== project) return; // l'exemple est dans un autre projet : on le régénérera en y revenant
+  const ab = demoWav();
+  try { media.set(s.id, { url: URL.createObjectURL(new Blob([ab], { type: "audio/wav" })), ...(await analyse(ab)) }); } catch (e) {}
+  if (project.current === s.id) select(s.id); else renderSongs();
+  save();
+}
+
+// ---------- Sélection et rendu ----------
+let view = { start: 0, dur: 1 };
+function select(id) {
+  pre = null; stopShuttle(); audio.pause(); voulu = null;
+  project.current = id; save();
+  const m = media.get(id);
+  if (m) { if (audio.src !== m.url) audio.src = m.url; } else { audio.removeAttribute("src"); audio.load(); }
+  view = { start: 0, dur: m ? m.duration : 1 };
+  renderSongs(); renderMarks(); tick(true);
+  if (!m && id) retrouverSon(id).then(ok => { if (ok && project.current === id) select(id); });
+}
+// passer au morceau précédent / suivant du projet
+function vue(nom) { // "liste" ou "chanson"
+  document.body.classList.toggle("vue-liste", nom === "liste");
+  document.body.classList.toggle("vue-chanson", nom === "chanson");
+  if (nom === "liste") { stopAll(); renderSongs(); }
+  scrollTo(0, 0); requestAnimationFrame(() => tick(true));
+}
+function ouvrir(id) { select(id); vue("chanson"); }
+function songStep(d) {
+  const i = project.songs.findIndex(s => s.id === project.current), s = project.songs[i + d];
+  if (s) select(s.id); else toast(d > 0 ? "C'est le dernier morceau du projet." : "C'est le premier morceau du projet.");
+}
+const duration = () => media.get(project.current)?.duration ?? 0;
+// L'ENDROIT OÙ L'ON A POSÉ LA BARRE FAIT FOI : sur iPhone, le lecteur ignore parfois un déplacement fait avant
+// d'être prêt et repartait du début au « play ». On retient la position voulue et on l'impose au démarrage.
+let voulu = null;
+const now = () => audio.src ? (voulu ?? audio.currentTime) : 0;
+// POURQUOI « heard » : en Bluetooth le son arrive 150 à 300 ms après sa lecture. Pendant la lecture on affiche
+// la position réellement ENTENDUE, pour que le TC, le compte à rebours et les marqueurs posés à l'oreille tombent juste.
+// PRÉ-ROLL (demande de Mathieu) : lancé depuis le début du morceau, la lecture attend N secondes en comptant
+// 5, 4, 3, 2, 1 ; le timecode tourne avant le début (ex. 00:59:55:00 → 01:00:00:00) et le son part pile à zéro.
+let pre = null, topDebut = 0; // pre = { fin, lance } ; topDebut = jusqu'à quand afficher « TOP » au départ du son
+const heard = () => (pre && performance.now() < pre.fin) ? -(pre.fin - performance.now()) / 1000 : (!audio.paused && audio.src) ? Math.max(0, audio.currentTime - (store.latency || 0) / 1000) : now();
+
+function renderSongs() {
+  const ul = $("songs"); ul.textContent = "";
+  if (!project.songs.length) {
+    const li = document.createElement("li"); li.className = "empty";
+    li.textContent = "Aucun morceau. Cliquez sur Importer ou glissez un fichier son sur la page."; ul.append(li);
+  }
+  for (const s of project.songs) {
+    const li = document.createElement("li"); li.className = "song" + (s.id === project.current ? " on" : "");
+    li.innerHTML = `<span class="info"><span class="name"></span><span class="meta"></span></span><label>début</label><input class="tc-in" aria-label="Timecode de début du morceau"><button aria-label="Retirer le morceau">×</button>`;
+    li.querySelector(".name").textContent = s.name.replace(/\.[^.]+$/, "");
+    const md = media.get(s.id);
+    li.querySelector(".meta").textContent = `${s.markers.length} marqueur${s.markers.length > 1 ? "s" : ""}` + (md ? ` · ${Math.floor(md.duration / 60)} min ${String(Math.round(md.duration % 60)).padStart(2, "0")}` : "");
+    // le son n'est relu qu'à l'ouverture de la chanson : on ne signale un manque qu'après avoir vraiment cherché
+    if (!media.has(s.id) && essayes.has(s.id)) { const p = document.createElement("span"); p.className = "missing"; p.textContent = "son à réimporter"; li.querySelector(".name").after(p); }
+    const inp = li.querySelector("input"); inp.value = s.start;
+    inp.onclick = e => e.stopPropagation();
+    inp.onchange = () => {
+      const f = parseTC(inp.value, R());
+      if (f == null) { toast("Timecode invalide. Format attendu : HH:MM:SS:II, par exemple 01:00:00:00."); inp.value = s.start; return; }
+      s.start = framesToTC(f, R()); inp.value = s.start; save(); renderMarks(); tick(true);
+    };
+    const del = li.querySelector("button");
+    del.onclick = e => { // deux clics pour retirer : évite de perdre des marqueurs par erreur
+      e.stopPropagation();
+      if (!del.dataset.arm) { del.dataset.arm = 1; del.textContent = "Retirer ?"; setTimeout(() => { delete del.dataset.arm; del.textContent = "×"; }, 3000); return; }
+      project.songs = project.songs.filter(x => x !== s); media.delete(s.id); sons.effacer(s.id);
+      if (project.current === s.id) project.current = project.songs[0]?.id ?? null;
+      save(); select(project.current);
+    };
+    li.onclick = () => ouvrir(s.id);
+    ul.append(li);
+  }
+}
+
+function renderMarks() {
+  const tb = $("marks"); tb.textContent = "";
+  const s = song(), r = R(), sf = startFrames(s);
+  if (!s || !s.markers.length) {
+    const tr = document.createElement("tr"); tr.innerHTML = `<td colspan="5" class="empty"></td>`;
+    tr.firstChild.textContent = s ? "Aucun marqueur. Appuyez sur M pendant la lecture pour en poser un." : "Importez un son pour commencer.";
+    tb.append(tr); return;
+  }
+  s.markers.sort((a, b) => a.t - b.t);
+  s.markers.forEach((mk, i) => {
+    const tr = document.createElement("tr"); tr.dataset.id = mk.id;
+    tr.innerHTML = `<td class="n">${i + 1}</td><td><input class="tc-in" aria-label="Timecode du marqueur"></td>
+      <td><input aria-label="Nom du marqueur"></td><td><input aria-label="Note"></td>
+      <td class="act"><button data-a="go">Aller</button> <button data-a="del" aria-label="Supprimer le marqueur">×</button></td>`;
+    const [tcI, nameI, noteI] = tr.querySelectorAll("input");
+    tcI.value = framesToTC(sf + secToFrame(mk.t, r), r); nameI.value = mk.name; noteI.value = mk.note || "";
+    tcI.onchange = () => {
+      const f = parseTC(tcI.value, r);
+      if (f == null || f < sf) { toast("Timecode invalide ou avant le début du morceau."); tcI.value = framesToTC(sf + secToFrame(mk.t, r), r); return; }
+      mk.t = frameToSec(f - sf, r); save(); renderMarks(); draw();
+    };
+    nameI.oninput = () => { mk.name = nameI.value; save(); draw(); };
+    noteI.oninput = () => { mk.note = noteI.value; save(); };
+    tr.querySelector('[data-a="go"]').onclick = () => { stopAll(); seek(mk.t); };
+    tr.querySelector('[data-a="del"]').onclick = () => { s.markers = s.markers.filter(x => x !== mk); save(); renderMarks(); draw(); };
+    tb.append(tr);
+  });
+  highlightMark();
+}
+let lastCur = undefined;
+function highlightMark() {
+  const s = song(); if (!s) return;
+  const t = heard(); let cur = null;
+  for (const mk of s.markers) if (mk.t <= t + 1e-6) cur = mk.id;
+  if (cur === lastCur && arguments[0] !== true) return;
+  lastCur = cur;
+  for (const tr of $("marks").children) tr.classList.toggle("cur", tr.dataset.id === cur);
+}
+
+// ---------- Transport ----------
+let shuttle = 0, shuttleLast = 0; // lecture arrière (J) : silencieuse, la tête recule à 1×, 2×, 4×, 8×
+// POURQUOI UN SEUL SAUT : le lecteur de l'iPhone se bloque (« seeking » sans fin) si on lui envoie des dizaines de
+// sauts par seconde pendant qu'on glisse la barre. À l'arrêt, seule la barre suit le doigt ; le lecteur reçoit
+// un saut unique quand le doigt s'arrête (ou au « play »).
+let sautH = 0, sautDepuis = 0;
+function sauter() {
+  clearTimeout(sautH);
+  if (voulu == null || audio.readyState < 2) return; // l'iPhone n'a pas encore chargé le son : on sautera au démarrage
+  sautDepuis = performance.now();
+  try { audio.currentTime = voulu; } catch (e) {}
+}
+function seek(t) {
+  if (!audio.src) return;
+  const p = Math.max(0, Math.min(duration(), t));
+  if (audio.paused) { voulu = p; clearTimeout(sautH); sautH = setTimeout(sauter, 150); }
+  else { voulu = null; sautDepuis = performance.now(); try { audio.currentTime = p; } catch (e) {} }
+  tick(true);
+}
+audio.addEventListener("canplay", () => { if (audio.paused) sauter(); });
+// Premier « play » d'un son pas encore chargé : on démarre en silence, on saute à la barre, puis on remet le son.
+audio.addEventListener("playing", () => {
+  if (voulu != null && Math.abs(audio.currentTime - voulu) > 0.2) { sautDepuis = performance.now(); audio.currentTime = voulu; }
+  else audio.muted = false;
+  voulu = null;
+});
+audio.addEventListener("seeked", () => { audio.muted = false; });
+function stopShuttle() { if (shuttle) envoyerDirect(); shuttle = 0; }
+function stopAll() { pre = null; stopShuttle(); audio.pause(); audio.playbackRate = 1; tick(true); }
+function demarrer() {
+  audio.playbackRate = 1;
+  if (voulu != null && audio.readyState < 2) audio.muted = true; else sauter();
+  audio.play().catch(() => { audio.muted = false; });
+}
+function playPause() {
+  if (!audio.src) return toast("Importez d'abord un son.");
+  if (pre || shuttle || !audio.paused) return stopAll();
+  if (now() >= duration() - 0.01) seek(0);
+  const n = store.preroll ?? 5;
+  if (n > 0 && now() < 0.05) { // depuis le début : décompte d'abord, le son part à la fin (voir tick)
+    seek(0); pre = { fin: performance.now() + n * 1000, lance: false }; envoyerDirect(); tick(true); return;
+  }
+  demarrer();
+}
+function forward() {
+  if (!audio.src) return; stopShuttle();
+  audio.playbackRate = audio.paused ? 1 : Math.min(8, audio.playbackRate * 2);
+  sauter(); audio.play().catch(() => {});
+}
+function backward() {
+  if (!audio.src) return; audio.pause();
+  shuttle = shuttle ? Math.min(8, shuttle * 2) : 1; shuttleLast = performance.now(); envoyerDirect();
+}
+function stepFrames(n) { stopAll(); const r = R(); seek(frameToSec(secToFrame(now(), r) + n, r)); }
+function jumpMark(dir) {
+  const list = sorted(song()); if (!list.length) return;
+  const t = now(), mk = dir > 0 ? list.find(m => m.t > t + 0.001) : list.reverse().find(m => m.t < t - 0.001);
+  if (mk) { stopAll(); seek(mk.t); }
+}
+function addMarker() {
+  const s = song(); if (!s || !audio.src) return toast("Importez d'abord un son.");
+  const r = R(), t = frameToSec(secToFrame(heard(), r), r);
+  if (s.markers.some(m => Math.abs(m.t - t) < 1e-6)) return toast("Il y a déjà un marqueur sur cette image.");
+  s.markers.push({ id: uid(), t, name: `Marqueur ${s.markers.length + 1}`, note: "" });
+  save(); renderMarks(); draw();
+  toast(`Marqueur posé à ${framesToTC(startFrames(s) + secToFrame(t, r), r)}`);
+}
+audio.onplay = audio.onpause = audio.onratechange = () => { tick(true); envoyerDirect(); };
+audio.onseeked = envoyerDirect;
+audio.onended = () => { audio.playbackRate = 1; tick(true); envoyerDirect(); };
+
+// ---------- Compte à rebours vers le prochain marqueur ----------
+// POUR DONNER LES TOPS : 5, 4, 3, 2, 1 en secondes avant chaque marqueur, puis « TOP » quand on passe dessus.
+function countdown(t, playing) {
+  const list = sorted(song()), r = R(), sf = startFrames(song());
+  const next = list.find(m => m.t > t + 1e-6);
+  let prev = null; for (const m of list) if (m.t <= t + 1e-6) prev = m;
+  const box = $("cd");
+  let state = "", num = "–", name = "Aucun marqueur à venir", rem = "";
+  if (pre) { state = "count"; num = String(Math.ceil(-t - 1e-6)); name = "Début du morceau"; rem = "dans " + framesToTC(secToFrame(-t, r), r); }
+  else if (performance.now() < topDebut) { state = "top"; num = "TOP"; name = "Début du morceau"; }
+  else if (playing && prev && t - prev.t < 0.9) { state = "top"; num = "TOP"; name = prev.name; }
+  else if (next) {
+    const left = next.t - t;
+    name = next.name;
+    rem = "dans " + framesToTC(secToFrame(left, r), r);
+    if (left <= COUNT_FROM) { state = "count"; num = String(Math.ceil(left - 1e-6)); }
+    else num = "–";
+  }
+  box.className = "cd" + (state ? " " + state : "");
+  $("cdNum").textContent = num; $("cdName").textContent = name; $("cdRem").textContent = rem;
+}
+
+// ---------- Boucle d'affichage ----------
+let lastFrame = -1;
+function tick(force) {
+  if (shuttle) {
+    const p = performance.now(), dt = (p - shuttleLast) / 1000; shuttleLast = p;
+    const t = now() - dt * shuttle; voulu = null;
+    if (t <= 0) { audio.currentTime = 0; shuttle = 0; } else audio.currentTime = t;
+  }
+  // saut coincé plus d'une seconde (lecteur de l'iPhone) : on le relance
+  if (audio.seeking && performance.now() - sautDepuis > 1000) { sautDepuis = performance.now(); try { audio.currentTime = voulu ?? audio.currentTime; } catch (e) {} }
+  if (pre) { // le son part un peu avant la fin du décompte pour compenser le retard Bluetooth
+    const p = performance.now();
+    if (!pre.lance && p >= pre.fin - (store.latency || 0)) { pre.lance = true; demarrer(); } // déjà calé sur 0 au lancement
+    if (pre && p >= pre.fin) { pre = null; topDebut = p + 900; }
+  }
+  const s = song(), r = R(), t = heard(), f = secToFrame(t, r);
+  const playing = !audio.paused || !!shuttle || !!pre;
+  if (TACTILE.matches && duration()) { // au doigt : l'onde défile sous une tête de lecture fixe au centre, comme une bande
+    view.dur = Math.min(duration(), zoomDoigt); view.start = t - view.dur / 2;
+  } else if (playing && duration()) { // la vue suit la tête de lecture, page par page
+    if (t > view.start + view.dur * 0.95 || t < view.start)
+      view.start = Math.max(0, Math.min(duration() - view.dur, t - view.dur * (shuttle ? 0.95 : 0.05)));
+  }
+  if (force || f !== lastFrame) {
+    lastFrame = f;
+    $("tcBig").textContent = framesToTC(startFrames(s) + f, r);
+    $("songName").textContent = s ? s.name.replace(/\.[^.]+$/, "") : "—";
+    $("cadence").textContent = `${r.label} i/s`;
+    $("speed").textContent = shuttle ? `◀ ${shuttle}×` : (!audio.paused && audio.playbackRate !== 1 ? `▶ ${audio.playbackRate}×` : "");
+    $("bPlay").textContent = playing ? "❚❚" : "▶";
+    $("bPlay").setAttribute("aria-label", playing ? "Pause" : "Lecture");
+    countdown(t, playing);
+    draw(); highlightMark(force);
+  } else if (playing) countdown(t, playing);
+}
+
+// Cliquer sur le timecode géant : on tape un TC et on y va.
+$("tcBig").onclick = () => {
+  if (!audio.src || LAND.matches) return;
+  stopAll(); const e = $("tcEdit");
+  e.value = $("tcBig").textContent; $("tcBig").hidden = true; e.hidden = false; e.focus(); e.select();
+};
+function closeEdit(go) {
+  const e = $("tcEdit"); if (e.hidden) return;
+  if (go) {
+    const r = R(), f = parseTC(e.value, r), sf = startFrames(song());
+    if (f == null) toast("Timecode invalide. Format attendu : HH:MM:SS:II.");
+    else if (f < sf || frameToSec(f - sf, r) > duration()) toast("Ce timecode est en dehors du morceau.");
+    else seek(frameToSec(f - sf, r));
+  }
+  e.hidden = true; $("tcBig").hidden = false; $("tcBig").focus();
+}
+$("tcEdit").onkeydown = e => { if (e.key === "Enter") closeEdit(true); else if (e.key === "Escape") closeEdit(false); e.stopPropagation(); };
+$("tcEdit").onblur = () => closeEdit(false);
+
+// ---------- Paysage : se promener dans le son au doigt ----------
+const LAND = matchMedia("(pointer: coarse) and (orientation: landscape)");
+const TACTILE = matchMedia("(pointer: coarse)");
+let zoomDoigt = 20; // secondes visibles sur l'onde au doigt ; se règle en pinçant
+let jog = null;
+const ecran = document.querySelector(".main"); // tout l'écran en paysage : timecode ET forme d'onde
+ecran.addEventListener("pointerdown", e => {
+  if (!LAND.matches || !audio.src || e.target.closest(".nav, canvas") || !document.body.classList.contains("vue-chanson")) return; // les flèches de morceau restent des boutons
+  e.preventDefault(); ecran.setPointerCapture(e.pointerId);
+  jog = { x0: e.clientX, x: e.clientX, tm: e.timeStamp, pos: now(), moved: false };
+});
+ecran.addEventListener("pointermove", e => {
+  if (!jog) return;
+  if (!jog.moved) {
+    if (Math.abs(e.clientX - jog.x0) < 12) return; // le doigt qui tremble ne déplace rien
+    jog.moved = true; stopAll(); jog.pos = now(); jog.x = e.clientX; jog.tm = e.timeStamp; return;
+  }
+  const dx = e.clientX - jog.x, dt = Math.max(8, e.timeStamp - jog.tm), v = Math.abs(dx) / dt; // vitesse en px/ms
+  jog.x = e.clientX; jog.tm = e.timeStamp;
+  // PROGRESSIF : doigt lent → une image tous les 14 px environ ; plus le geste est rapide, plus on va loin (jusqu'à ×80).
+  const r = R(), gain = Math.min(80, 1 + 15 * v * v);
+  const sens = store.invJog ? -1 : 1; // réglage « Glisser inversé » : doigt vers la gauche = avancer
+  jog.pos = Math.max(0, Math.min(duration(), jog.pos + sens * dx / 14 * frameToSec(1, r) * gain));
+  seek(frameToSec(secToFrame(jog.pos, r), r));
+});
+ecran.addEventListener("pointerup", () => { if (jog && !jog.moved) playPause(); jog = null; });
+ecran.addEventListener("pointercancel", () => { jog = null; });
+LAND.addEventListener("change", () => {
+  closeEdit(false);
+  requestAnimationFrame(() => tick(true));
+});
+
+// ---------- Forme d'onde ----------
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function draw() {
+  const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
+  if (canvas.width !== W * dpr || canvas.height !== H * dpr) { canvas.width = W * dpr; canvas.height = H * dpr; }
+  const c = ctx2; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const m = media.get(project.current), s = song(), r = R();
+  if (!m) {
+    c.fillStyle = css("--muted"); c.font = `13px ${css("--f-ui")}`; c.textAlign = "center";
+    c.fillText(s ? "Réimportez le fichier son de ce morceau pour le lire." : "Importez un son pour afficher sa forme d'onde.", W / 2, H / 2); return;
+  }
+  const rulerH = 20, top = rulerH, h = H - rulerH, mid = top + h / 2;
+  const x2t = x => view.start + x / W * view.dur, t2x = t => (t - view.start) / view.dur * W;
+  c.fillStyle = css("--wave");
+  for (let x = 0; x < W; x++) {
+    const a = Math.floor(x2t(x) * m.pps), b = Math.max(a + 1, Math.floor(x2t(x + 1) * m.pps));
+    let mx = 0; for (let i = a; i < b && i < m.peaks.length; i++) if (m.peaks[i] > mx) mx = m.peaks[i];
+    const y = Math.max(0.5, mx * h * 0.46); c.fillRect(x, mid - y, 1, y * 2);
+  }
+  // règle graduée en timecode
+  c.fillStyle = css("--panel"); c.fillRect(0, 0, W, rulerH);
+  c.fillStyle = css("--line"); c.fillRect(0, rulerH, W, 1);
+  const fd = frameToSec(1, r), steps = [fd, fd * 5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+  const step = steps.find(st => st / view.dur * W >= 110) || 900;
+  c.fillStyle = css("--muted"); c.font = `11px ${css("--f-tc")}`; c.textAlign = "left";
+  const sf = startFrames(s);
+  for (let t = Math.max(0, Math.ceil(view.start / step - 1e-9) * step); t <= view.start + view.dur; t += step) {
+    const x = Math.round(t2x(t));
+    c.fillRect(x, rulerH - 6, 1, 6);
+    c.fillText(framesToTC(sf + secToFrame(t, r), r), x + 3, 13);
+  }
+  // marqueurs
+  const mk = css("--mark"); c.font = `11px ${css("--f-ui")}`;
+  flags = [];
+  sorted(s).forEach((k, i) => {
+    const x = Math.round(t2x(k.t)); if (x < -2 || x > W + 2) return;
+    c.fillStyle = mk; c.fillRect(x, top, k.id === drag?.id ? 2 : 1, h);
+    // pendant qu'on le déplace, l'étiquette montre le timecode où il va tomber
+    const label = k.id === drag?.id ? `${i + 1}  ${framesToTC(sf + secToFrame(k.t, r), r)}` : `${i + 1} ${k.name}`.slice(0, 28), tw = c.measureText(label).width + 8;
+    flags.push({ id: k.id, x, x1: x + tw, y1: top + 16 });
+    c.fillRect(x, top, tw, 16);
+    c.fillStyle = css("--wave-bg"); c.fillText(label, x + 4, top + 12);
+    c.fillStyle = mk;
+  });
+  // tête de lecture
+  c.fillStyle = css("--accent"); c.fillRect(Math.round(t2x(heard())) - 1, 0, 2, H);
+}
+window.addEventListener("resize", () => draw());
+
+// Glisser sur l'onde = déplacer la tête de lecture, comme sur un banc de montage.
+// Glisser un marqueur (son étiquette ou son trait) = le déplacer, calé à l'image près. Un simple clic dessus = y aller.
+let scrub = null, drag = null, flags = [];
+function flagAt(e) {
+  const b = canvas.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+  if (y < 20) return null; // la règle reste réservée à la tête de lecture
+  const tol = e.pointerType === "touch" ? 16 : 4; // un doigt est moins précis qu'une souris
+  const onLabel = flags.filter(f => x >= f.x - tol && x <= f.x1 && y <= f.y1 + tol).pop();
+  if (onLabel) return onLabel;
+  let best = null; for (const f of flags) if (Math.abs(f.x - x) <= tol && (!best || Math.abs(f.x - x) < Math.abs(best.x - x))) best = f;
+  return best;
+}
+// AU DOIGT SUR L'ONDE (demande de Mathieu) : glisser fait défiler le son sous la tête de lecture et ne touche JAMAIS
+// aux marqueurs ; pour déplacer un marqueur il faut d'abord appuyer longuement dessus (½ s) puis glisser ;
+// pincer à deux doigts étire ou resserre la timeline ; une simple touche lance ou arrête la lecture.
+const doigts = new Map(); let geste = null;
+function doigtDown(e) {
+  e.stopPropagation(); canvas.setPointerCapture(e.pointerId);
+  doigts.set(e.pointerId, e.clientX);
+  if (doigts.size === 2) { // deuxième doigt : on pince, tout autre geste est annulé
+    clearTimeout(geste?.appui); if (drag) endDrag(true);
+    const [a, b] = [...doigts.values()];
+    geste = { pince: true, d0: Math.max(20, Math.abs(a - b)), dur0: Math.min(duration(), zoomDoigt) }; return;
+  }
+  if (doigts.size > 2) return;
+  geste = { x0: e.clientX, x: e.clientX, pos: now(), moved: false };
+  const f = flagAt(e), mk = f && song()?.markers.find(m => m.id === f.id);
+  if (mk) geste.appui = setTimeout(() => {
+    if (!geste || geste.moved || geste.pince) return;
+    stopAll(); drag = { id: mk.id, mk, x0: e.clientX, from: mk.t, moved: true, doigt: true };
+    navigator.vibrate?.(15); draw(); toast("Marqueur attrapé : glissez-le, puis relâchez.");
+  }, 450);
+}
+function doigtMove(e) {
+  if (!doigts.has(e.pointerId) || !geste) return;
+  doigts.set(e.pointerId, e.clientX);
+  if (geste.pince) {
+    if (doigts.size < 2) return;
+    const [a, b] = [...doigts.values()];
+    zoomDoigt = Math.max(0.5, Math.min(duration() || 1, geste.dur0 * geste.d0 / Math.max(20, Math.abs(a - b))));
+    tick(true); return;
+  }
+  if (drag) { // marqueur attrapé par l'appui long : il suit le doigt, calé à l'image
+    const b = canvas.getBoundingClientRect(), r = R();
+    const t = Math.max(0, Math.min(duration(), view.start + (e.clientX - b.left) / b.width * view.dur));
+    drag.mk.t = frameToSec(secToFrame(t, r), r); draw(); return;
+  }
+  if (!geste.moved) {
+    if (Math.abs(e.clientX - geste.x0) < 10) return; // un doigt qui tremble ne bouge rien
+    geste.moved = true; clearTimeout(geste.appui); stopAll(); geste.pos = now(); geste.x = e.clientX; return;
+  }
+  // le son suit le doigt, comme une bande qu'on tire : précision liée au zoom
+  const r = R();
+  geste.pos = Math.max(0, Math.min(duration(), geste.pos - (e.clientX - geste.x) / canvas.clientWidth * view.dur));
+  geste.x = e.clientX;
+  seek(frameToSec(secToFrame(geste.pos, r), r));
+}
+function doigtUp(e) {
+  if (!doigts.delete(e.pointerId) || !geste) return;
+  const g = geste;
+  if (g.pince) { if (!doigts.size) geste = null; return; } // on attend que les deux doigts soient levés
+  clearTimeout(g.appui); geste = null;
+  if (drag?.doigt) return endDrag(false);
+  if (!g.moved) playPause();
+}
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType === "touch") { if (audio.src) doigtDown(e); return; }
+  if (!audio.src) return;
+  canvas.setPointerCapture(e.pointerId); stopShuttle();
+  const f = flagAt(e), mk = f && song()?.markers.find(m => m.id === f.id);
+  if (mk) { drag = { id: mk.id, mk, x0: e.clientX, from: mk.t, moved: false }; draw(); return; }
+  scrub = { wasPlaying: !audio.paused }; audio.pause(); scrubTo(e);
+});
+canvas.addEventListener("pointermove", e => {
+  if (e.pointerType === "touch") return doigtMove(e);
+  if (drag) {
+    if (Math.abs(e.clientX - drag.x0) < 3 && !drag.moved) return; // petit tremblement de la main : ce n'est pas un glisser
+    drag.moved = true;
+    const b = canvas.getBoundingClientRect(), r = R();
+    const t = Math.max(0, Math.min(duration(), view.start + (e.clientX - b.left) / b.width * view.dur));
+    drag.mk.t = frameToSec(secToFrame(t, r), r); draw();
+  } else if (scrub) scrubTo(e);
+  else canvas.style.cursor = flagAt(e) ? "ew-resize" : "";
+});
+function endDrag(cancel) {
+  const d = drag; drag = null; if (!d) return;
+  if (cancel) d.mk.t = d.from;
+  else if (!d.moved) { stopAll(); seek(d.mk.t); }
+  save(); renderMarks(); tick(true); // le compte à rebours tient compte tout de suite de la nouvelle place
+}
+canvas.addEventListener("pointerup", e => {
+  if (e.pointerType === "touch") return doigtUp(e);
+  if (drag) return endDrag(false);
+  if (scrub?.wasPlaying) { sauter(); audio.play().catch(() => {}); } scrub = null;
+});
+canvas.addEventListener("pointercancel", () => { doigts.clear(); clearTimeout(geste?.appui); geste = null; endDrag(true); scrub = null; });
+function scrubTo(e) { const b = canvas.getBoundingClientRect(); seek(view.start + (e.clientX - b.left) / b.width * view.dur); }
+canvas.addEventListener("wheel", e => {
+  const d = duration(); if (!d) return; e.preventDefault();
+  if (e.ctrlKey || e.metaKey) { // pincer sur le pavé tactile = Ctrl + molette
+    const b = canvas.getBoundingClientRect();
+    setZoom(view.dur * Math.exp(e.deltaY * 0.01), view.start + (e.clientX - b.left) / b.width * view.dur);
+  } else {
+    view.start = Math.max(0, Math.min(d - view.dur, view.start + (e.deltaX || e.deltaY) / canvas.clientWidth * view.dur)); draw();
+  }
+}, { passive: false });
+function setZoom(dur, at) {
+  const d = duration(); if (!d) return;
+  dur = Math.max(Math.min(d, 0.5), Math.min(d, dur));
+  const frac = (at - view.start) / view.dur;
+  view.dur = dur; view.start = Math.max(0, Math.min(d - dur, at - frac * dur)); draw();
+}
+
+// ---------- Import de marqueurs venant d'autres logiciels ----------
+// Lit en vrac : CSV/TSV (Premiere, Audition, tableurs, nos propres exports), EDL de marqueurs DaVinci Resolve,
+// lignes « LOC » des EDL Avid/Premiere et fichiers texte de marqueurs Avid. Premiere écrit en UTF-16.
+function decodeText(buf) {
+  const b = new Uint8Array(buf);
+  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder("utf-16le").decode(buf);
+  if (b[0] === 0xfe && b[1] === 0xff) return new TextDecoder("utf-16be").decode(buf);
+  return new TextDecoder("utf-8").decode(buf);
+}
+function splitFields(line, sep) {
+  const out = []; let cur = "", q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (q) { if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true; else if (ch === sep) { out.push(cur); cur = ""; } else cur += ch;
+  }
+  out.push(cur); return out.map(x => x.trim());
+}
+const COLORS = /^(red|green|blue|cyan|magenta|yellow|black|white|orange|purple|pink|rose|fuchsia|lavender|sky|mint|lemon|sand|cocoa|cream|rouge|vert|bleu|jaune|blanc|noir|violet)$/i;
+function parseMarkers(text, r) {
+  const TC = /(\d{1,2})[:;](\d{2})[:;](\d{2})[:;](\d{2})/g;
+  const DEC = /^(?:(\d+):)?(\d{1,2}):(\d{2}(?:[.,]\d+)?)$/; // temps « 1:05.250 » (Audition) : relatif au début du son
+  const out = [];
+  for (const raw of text.replace(/^\uFEFF/, "").split(/\r?\n/)) {
+    const line = raw.replace(/\s+$/, ""); if (!line.trim()) continue;
+    if (/\|M:/.test(line)) { // ligne qui porte le nom du marqueur précédent (EDL Resolve)
+      const m = line.match(/\|M:\s*(.*?)\s*(?:\|[A-Z]:|$)/); if (m && out.length) out[out.length - 1].name = m[1];
+      continue;
+    }
+    const tcs = [...line.matchAll(TC)];
+    let name = "", note = "", item;
+    if (tcs.length) {
+      const pick = tcs.length >= 4 ? tcs[2] : tcs[0]; // EDL : le 3e TC est la position sur la timeline
+      item = { abs: true, f: hmsfToFrames(+pick[1], +pick[2], +pick[3], +pick[4], r) };
+      if (/^\s*\*\s*LOC:/i.test(line)) {
+        const rest = line.slice(pick.index + pick[0].length).trim().split(/\s+/);
+        if (COLORS.test(rest[0] || "")) rest.shift();
+        name = rest.join(" ");
+      } else {
+        const stripped = line.replace(TC, "\u0000");
+        const sep = stripped.includes("\t") ? "\t" : stripped.includes(",") ? "," : stripped.includes(";") ? ";" : null;
+        if (sep) {
+          const texts = splitFields(stripped, sep).filter(x => x && !x.includes("\u0000") && !/^[-+]?\d+([.,]\d+)?$/.test(x) && !/^[VA]\d+$/i.test(x) && !COLORS.test(x) && !/i\/s$/.test(x));
+          name = texts[0] || ""; note = texts[1] || "";
+          // Fichier de marqueurs Avid : « utilisateur, TC, piste, couleur, commentaire » — le texte utile est le commentaire.
+          if (/\t[VA]\d+\t/i.test(line) && texts[1]) { name = texts[1]; note = ""; }
+        }
+      }
+    } else {
+      const sep = line.includes("\t") ? "\t" : line.includes(";") ? ";" : ",";
+      const fields = splitFields(line, sep), i = fields.findIndex(x => DEC.test(x));
+      if (i < 0) continue; // en-tête ou ligne sans temps
+      const m = fields[i].match(DEC), sec = parseFloat(m[3].replace(",", "."));
+      item = { abs: false, t: m[1] ? (+m[1]) * 3600 + (+m[2]) * 60 + sec : (+m[2]) * 60 + sec };
+      const texts = fields.filter((x, j) => j !== i && x && !DEC.test(x) && !/^(decimal|cue|cuepoint|track|subclip)$/i.test(x));
+      name = texts[0] || ""; note = texts[1] || "";
+    }
+    item.name = name; item.note = note; out.push(item);
+  }
+  return out;
+}
+async function importMarkers(file) {
+  const text = decodeText(await file.arrayBuffer());
+  let s = song();
+  if (!s) { s = { id: uid(), name: file.name.replace(/\.[^.]+$/, ""), start: "01:00:00:00", markers: [] }; project.songs.push(s); project.current = s.id; }
+  const r = R(), items = parseMarkers(text, r);
+  if (!items.length) return toast(`Aucun timecode trouvé dans « ${file.name} ».`);
+  const sf = startFrames(s), abs = items.filter(i => i.abs);
+  // Une liste qui commence avant le début du morceau (ex. 00:00:10:00 pour un morceau à 01:00:00:00)
+  // compte depuis 00:00:00:00 : on la lit alors comme relative au début du son.
+  const relative = abs.length > 0 && Math.min(...abs.map(i => i.f)) < sf;
+  let added = 0;
+  for (const it of items) {
+    const t = it.abs ? frameToSec(it.f - (relative ? 0 : sf), r) : frameToSec(secToFrame(it.t, r), r);
+    if (t < 0 || s.markers.some(m => Math.abs(m.t - t) < 1e-6 && m.name === it.name)) continue;
+    s.markers.push({ id: uid(), t, name: it.name || `Marqueur ${s.markers.length + 1}`, note: it.note || "" }); added++;
+  }
+  save(); select(s.id);
+  toast(`${added} marqueur${added > 1 ? "s" : ""} importé${added > 1 ? "s" : ""} dans « ${s.name} »` + (relative ? " (timecodes lus depuis le début du son)" : "") + ".");
+}
+
+// ---------- Export ----------
+function rows() {
+  const s = song(), r = R(), sf = startFrames(s);
+  return sorted(s).map((m, i) => ({ i: i + 1, f: sf + secToFrame(m.t, r), tc: framesToTC(sf + secToFrame(m.t, r), r), name: m.name, note: m.note || "" }));
+}
+const q = v => /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+const base = () => (song()?.name || "marqueurs").replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]+/g, "-");
+const EXPORTS = {
+  csv: () => [`${base()}-marqueurs.csv`, "\uFEFFN°,Timecode,Nom,Note,Cadence\n" + rows().map(x => [x.i, x.tc, q(x.name), q(x.note), R().label + " i/s"].join(",")).join("\n") + "\n"],
+  edl: () => { // format « Timeline Markers » de DaVinci Resolve (Fichier → Importer → Marqueurs de timeline depuis EDL)
+    const r = R(); let out = `TITLE: ${base()}\nFCM: ${r.df ? "DROP FRAME" : "NON-DROP FRAME"}\n\n`;
+    rows().forEach(x => {
+      const a = x.tc, b = framesToTC(x.f + 1, r);
+      out += `${String(x.i).padStart(3, "0")}  001      V     C        ${a} ${b} ${a} ${b}  \n |C:ResolveColorBlue |M:${x.name.replace(/\|/g, "/")} |D:1\n\n`;
+    });
+    return [`${base()}-marqueurs.edl`, out];
+  },
+  avid: () => [`${base()}-marqueurs-avid.txt`, rows().map(x => [x.name.replace(/\t/g, " "), x.tc, "V1", "yellow", (x.note || x.name).replace(/\t/g, " "), "1"].join("\t")).join("\n") + "\n"],
+};
+function plainText() {
+  const s = song();
+  return `${s?.name || ""} — début ${s?.start || ""} — ${R().label} i/s\n` + rows().map(x => `${x.tc}  ${x.name}${x.note ? " — " + x.note : ""}`).join("\n") + "\n";
+}
+function showText(label, text) {
+  $("expBox").hidden = false; $("expLabel").textContent = label; $("expText").value = text; $("expText").select();
+}
+$("exp").onchange = e => {
+  const what = e.target.value; e.target.value = "";
+  if (!what) return;
+  if (what === "publier") return publier(); // publie tout le projet, même un morceau sans marqueur
+  if (what === "direct") return basculerDirect();
+  if (!rows().length) return toast("Aucun marqueur à exporter.");
+  // Dans l'app iPhone, c'est l'app qui ouvre le menu de partage (AirDrop, Mail, Fichiers, Messages…).
+  const app = window.ReactNativeWebView;
+  if (what === "copy") {
+    const t = plainText();
+    if (app) return app.postMessage(JSON.stringify({ type: "texte", text: t }));
+    return navigator.clipboard.writeText(t).then(() => toast("Liste copiée : collez-la dans un e-mail ou un message."))
+      .catch(() => showText("Liste des marqueurs — sélectionnez et copiez ce texte", t));
+  }
+  const [name, text] = EXPORTS[what]();
+  if (app) return app.postMessage(JSON.stringify({ type: "fichier", name, text }));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" })); a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  toast(`Fichier « ${name} » enregistré dans vos Téléchargements.`);
+};
+
+// ---------- Publication en ligne (lien de suivi) ----------
+// SEUL MOMENT OÙ TIME CODE UTILISE INTERNET : quand on choisit « Publier ». Tout le projet en cours (ses morceaux et
+// leurs marqueurs) part vers un petit espace en ligne ; la page de suivi le montre en lecture seule à qui a le lien.
+// Le lien et sa clé secrète d'écriture sont propres à chaque projet et restent sur cet appareil.
+const EN_LIGNE = "https://nununnxrldxpwrfnllgc.supabase.co/rest/v1/rpc/time_code_publier";
+const CLE_PUBLIQUE = "sb_publishable_LXYAN8wmpB_cqr0HObuoKQ_xsa9PvUT"; // clé publique : ne permet pas d'écrire seule
+const PAGE_SUIVI = "https://matj0p.github.io/time-code-suivi/#";
+const hasard = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+async function publier() {
+  const morceaux = project.songs.filter(s => !s.demo);
+  if (!morceaux.length) return toast("Importez au moins un morceau avant de publier.");
+  if (!project.rapport) { project.rapport = { id: hasard(16), cle: hasard(32) }; save(); }
+  toast("Publication…");
+  if (!(await envoyerRapport())) return toast("Publication impossible : vérifiez la connexion internet, puis réessayez.");
+  const lien = PAGE_SUIVI + project.rapport.id;
+  const app = window.ReactNativeWebView;
+  if (app) app.postMessage(JSON.stringify({ type: "texte", text: lien }));
+  else navigator.clipboard?.writeText(lien).catch(() => {});
+  showText("Lien de suivi de « " + project.nom + " » (toujours le même ; il se met à jour tout seul quand vous changez les marqueurs)", lien);
+  toast("Publié ! Le lien de suivi est toujours le même pour ce projet.");
+  return lien;
+}
+
+function donneesRapport() {
+  const r = R();
+  return { cadence: r.label, morceaux: project.songs.filter(s => !s.demo).map(s => {
+    const sf = startFrames(s);
+    return { nom: s.name.replace(/\.[^.]+$/, ""), debut: s.start, marqueurs: sorted(s).map(m => ({ tc: framesToTC(sf + secToFrame(m.t, r), r), nom: m.name, note: m.note || "" })) };
+  }) };
+}
+const envoyes = new Map(); // projet → dernier contenu parti en ligne
+async function envoyerRapport() {
+  const p = project, corps = JSON.stringify({ p_id: p.rapport.id, p_cle: p.rapport.cle, p_titre: p.nom, p_donnees: donneesRapport() });
+  try {
+    const res = await fetch(EN_LIGNE, { method: "POST", headers: { apikey: CLE_PUBLIQUE, "Content-Type": "application/json" }, body: corps });
+    if (!res.ok) throw new Error(res.status);
+    envoyes.set(p.id, corps); return true;
+  } catch (e) { return false; }
+}
+// LE LIEN SE MET À JOUR TOUT SEUL (demande de Mathieu) : une fois un projet publié, chaque changement de marqueur,
+// de nom ou de TC de début repart en ligne 2 s après la dernière modification. Sans réseau, on réessaie plus tard.
+function republierPlusTard() {
+  if (!project.rapport) return;
+  clearTimeout(rapportH);
+  rapportH = setTimeout(async () => {
+    const p = project, corps = JSON.stringify({ p_id: p.rapport.id, p_cle: p.rapport.cle, p_titre: p.nom, p_donnees: donneesRapport() });
+    if (envoyes.get(p.id) === corps) return; // rien de nouveau à montrer
+    if (!(await envoyerRapport())) rapportH = setTimeout(republierPlusTard, 30000);
+  }, 2000);
+}
+
+// ---------- Direct pour les invités ----------
+// MODE INVITÉ : pendant le direct, l'app envoie la position de lecture à chaque lecture, pause, saut ou changement
+// de morceau (+ toutes les 10 s). Les invités ouvrent le lien de suivi : leur page fait avancer le TC elle-même,
+// donc rien ne part pendant la lecture et le son reste 100 % local. Sans réseau, le direct se tait, l'app continue.
+async function basculerDirect() {
+  if (direct) return arreterDirect();
+  if (!(await publier())) return;
+  direct = true; document.body.classList.add("en-direct");
+  $("optDirect").textContent = "Arrêter le direct invités";
+  pousserDirect();
+  toast("Direct lancé : les invités voient le timecode en direct avec le lien de suivi.");
+}
+function arreterDirect() {
+  direct = false; document.body.classList.remove("en-direct");
+  $("optDirect").textContent = "Direct pour les invités";
+  pousserDirect(); toast("Direct arrêté.");
+}
+function envoyerDirect() { if (direct) { clearTimeout(directH); directH = setTimeout(pousserDirect, 120); } }
+async function pousserDirect() {
+  if (!project.rapport) return;
+  const s = song(), r = R();
+  const etat = { on: direct, morceau: s && !s.demo ? s.name.replace(/\.[^.]+$/, "") : "", sf: startFrames(s), dur: duration(),
+    r: { num: r.num, den: r.den, df: !!r.df, label: r.label },
+    t: heard(), a: Date.now(), v: shuttle ? -shuttle : pre ? 1 : (audio.paused ? 0 : audio.playbackRate),
+    marqueurs: s && !s.demo ? sorted(s).map(m => ({ t: m.t, nom: m.name })) : [] };
+  try {
+    const res = await fetch(EN_LIGNE.replace("time_code_publier", "time_code_direct_envoyer"), { method: "POST", keepalive: true,
+      headers: { apikey: CLE_PUBLIQUE, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_id: project.rapport.id, p_cle: project.rapport.cle, p_etat: etat }) });
+    if (!res.ok) throw new Error(res.status);
+  } catch (e) {
+    if (direct && Date.now() - (pousserDirect.alerte || 0) > 30000) { pousserDirect.alerte = Date.now(); toast("Direct : pas de connexion, les invités ne suivent plus."); }
+  }
+}
+setInterval(() => { if (direct) pousserDirect(); }, 10000);
+
+// ---------- Projets ----------
+function renderProjects() {
+  const sel = $("proj"); sel.textContent = "";
+  for (const p of store.projects) sel.add(new Option(p.nom || "Sans nom", p.id));
+  sel.add(new Option("──────────", "", false, false)); sel.lastChild.disabled = true;
+  sel.add(new Option("+ Nouveau projet", "__nouveau"));
+  sel.add(new Option("Renommer ce projet", "__renommer"));
+  sel.add(new Option("Supprimer ce projet", "__supprimer"));
+  sel.value = project.id;
+}
+function switchProject(id) {
+  if (direct) arreterDirect(); // le lien de suivi appartient au projet qu'on quitte
+  stopAll();
+  project = store.projects.find(p => p.id === id) || store.projects[0];
+  store.current = project.id; save();
+  fpsSel.value = project.fps;
+  $("expBox").hidden = true;
+  renderProjects(); select(project.current); loadDemo(); vue("liste");
+}
+function editerNom() {
+  const i = $("projNom"); i.value = project.nom; i.hidden = false; i.focus(); i.select();
+}
+$("projNom").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
+$("projNom").onblur = e => { const v = e.target.value.trim(); if (v) { project.nom = v.slice(0, 80); save(); } e.target.hidden = true; renderProjects(); };
+$("proj").onchange = e => {
+  const v = e.target.value; e.target.value = project.id; e.target.blur();
+  if (v === "__nouveau") {
+    const p = { id: uid(), nom: `Projet ${store.projects.length + 1}`, fps: project.fps, current: null, songs: [] };
+    store.projects.push(p); switchProject(p.id); editerNom();
+  } else if (v === "__renommer") editerNom();
+  else if (v === "__supprimer") {
+    if (store.projects.length < 2) return toast("Il faut garder au moins un projet.");
+    const b = $("projDel"); b.textContent = `Supprimer « ${project.nom} » et ses marqueurs`; b.hidden = false;
+    clearTimeout(b.h); b.h = setTimeout(() => b.hidden = true, 5000);
+  } else if (v && v !== project.id) switchProject(v);
+};
+$("projDel").onclick = e => { // confirmation explicite : un projet supprimé ne revient pas
+  e.target.hidden = true;
+  const p = project;
+  for (const s of p.songs) { media.delete(s.id); sons.effacer(s.id); }
+  store.projects = store.projects.filter(x => x !== p);
+  switchProject(store.projects[0].id);
+  toast(`Projet « ${p.nom} » supprimé.`);
+};
+
+// ---------- Câblage ----------
+const fpsSel = $("fps");
+RATES.forEach(r => fpsSel.add(new Option(r.label + " i/s", r.id)));
+fpsSel.value = project.fps;
+fpsSel.onchange = () => {
+  // Les marqueurs sont gardés en secondes : ils ne bougent pas dans le son, seul l'affichage du TC change.
+  const old = R(); project.fps = fpsSel.value; const r = R();
+  for (const s of project.songs) s.start = framesToTC(Math.round(frameToSec(parseTC(s.start, old) ?? 0, old) * r.num / r.den), r);
+  save(); renderSongs(); renderMarks(); tick(true); fpsSel.blur();
+};
+$("lat").value = store.latency || 0;
+$("pre").value = store.preroll ?? 5;
+$("pre").onchange = e => { store.preroll = Math.max(0, Math.min(60, Math.round(+e.target.value || 0))); e.target.value = store.preroll; save(); };
+$("inv").checked = !!store.invJog;
+$("inv").onchange = e => { store.invJog = e.target.checked; save(); };
+$("lat").onchange = e => { store.latency = Math.max(0, Math.min(2000, Math.round(+e.target.value || 0))); e.target.value = store.latency; save(); };
+$("bImport").onclick = () => $("fileIn").click();
+$("fileIn").onchange = async e => { await importFiles([...e.target.files]); e.target.value = ""; };
+$("bPlay").onclick = playPause;
+$("bPrevF").onclick = () => stepFrames(-1); $("bNextF").onclick = () => stepFrames(1);
+$("bMark").onclick = addMarker;
+$("songPrev").onclick = () => songStep(-1);
+$("songNext").onclick = () => songStep(1);
+$("bZoomIn").onclick = () => { if (TACTILE.matches) { zoomDoigt = Math.max(0.5, Math.min(duration() || 1, zoomDoigt) / 2); tick(true); } else setZoom(view.dur / 2, heard()); };
+$("bZoomOut").onclick = () => { if (TACTILE.matches) { zoomDoigt = Math.min(duration() || 1, zoomDoigt * 2); tick(true); } else setZoom(view.dur * 2, heard()); };
+
+document.addEventListener("keydown", e => {
+  const tag = e.target.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") { if (e.key === "Escape") e.target.blur(); return; }
+  if (e.key === "Escape" && drag) { endDrag(true); return; } // Échap pendant un glisser : le marqueur revient à sa place
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase(); let ok = true;
+  if (k === " ") playPause();
+  else if (k === "k") stopAll();
+  else if (k === "j") backward();
+  else if (k === "l") forward();
+  else if (k === "arrowleft") e.shiftKey ? (stopAll(), seek(now() - 1)) : stepFrames(-1);
+  else if (k === "arrowright") e.shiftKey ? (stopAll(), seek(now() + 1)) : stepFrames(1);
+  else if (k === "arrowup") jumpMark(-1);
+  else if (k === "arrowdown") jumpMark(1);
+  else if (k === "m") addMarker();
+  else if (k === "+" || k === "=") setZoom(view.dur / 2, now());
+  else if (k === "-") setZoom(view.dur * 2, now());
+  else if (k === "pagedown") songStep(1);
+  else if (k === "pageup") songStep(-1);
+  else if (k === "home") { stopAll(); seek(0); }
+  else if (k === "end") { stopAll(); seek(duration()); }
+  else ok = false;
+  if (ok) { e.preventDefault(); if (e.target.tagName === "BUTTON") e.target.blur(); }
+});
+
+// Glisser-déposer (Finder, Dropbox…) : un son devient un morceau, un fichier texte apporte des marqueurs.
+let dragDepth = 0;
+addEventListener("dragenter", e => { if (e.dataTransfer?.types.includes("Files")) { dragDepth++; $("drop").hidden = false; } });
+addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("drop").hidden = true; importFiles([...e.dataTransfer.files]); });
+
+renderProjects(); renderSongs(); select(project.current); loadDemo(); vue("liste");
+$("retour").onclick = () => vue("liste");
+// UNE ERREUR NE DOIT JAMAIS FIGER L'ÉCRAN : la boucle repart à chaque image même si un calcul a échoué,
+// et l'erreur s'affiche pour qu'on puisse la signaler.
+addEventListener("error", e => toast(`Erreur : ${e.message} (ligne ${e.lineno})`));
+addEventListener("unhandledrejection", e => toast(`Erreur : ${e.reason?.message || e.reason}`));
+(function loop() { try { tick(false); } finally { requestAnimationFrame(loop); } })();
+</script>
+</body>
+</html>
