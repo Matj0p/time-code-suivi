@@ -1197,7 +1197,7 @@ async function lierAppareil() {
   const code = (saisi || "").toLowerCase().replace(/[^a-z0-9]/g, "");
   if (!code) {
     store.sync = { code: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => LETTRES[b % LETTRES.length]).join("") };
-    syncBase = { version: 0, projets: {} };
+    syncBase = { version: 0, projets: {} }; toast("Création du code…");
     if (!(await synchroniser())) { delete store.sync; return toast("Synchronisation impossible : vérifiez la connexion internet."); }
     save(); return lierAppareil();
   }
