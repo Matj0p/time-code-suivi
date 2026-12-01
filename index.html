@@ -148,14 +148,16 @@ function dessinerDirect() {
   box.hidden = !vivant;
   if (vivant) {
     let t = e.t + (e.v ? (Date.now() - e.a) / 1000 * e.v : 0);
-    t = Math.max(0, e.dur ? Math.min(e.dur, t) : t);
-    const r = e.r, joue = !!e.v && t > 0 && (!e.dur || t < e.dur);
+    t = Math.max(-120, e.dur ? Math.min(e.dur, t) : t); // négatif = pré-roll avant le début du morceau
+    const r = e.r, joue = !!e.v && (!e.dur || t < e.dur);
     $("dTc").textContent = framesToTC(e.sf + Math.floor(t * r.num / r.den + 1e-6), r);
     $("dMorceau").textContent = e.morceau || "";
     $("dEtiq").textContent = joue ? "● En direct" : "En direct · à l'arrêt"; $("dEtiq").className = "etiq" + (joue ? "" : " pause");
     const m = e.marqueurs || [], next = m.find(k => k.t > t + 1e-6); let prev = null; for (const k of m) if (k.t <= t + 1e-6) prev = k;
     let etat = "", num = "–", nom = next ? next.nom : "Aucun marqueur à venir";
-    if (joue && prev && t - prev.t < 0.9) { etat = "top"; num = "TOP"; nom = prev.nom; }
+    if (t < 0) { etat = "count"; num = String(Math.ceil(-t - 1e-6)); nom = "Début du morceau"; }
+    else if (joue && t < 0.9 && !(prev && prev.t > 0)) { etat = "top"; num = "TOP"; nom = prev ? prev.nom : "Début du morceau"; }
+    else if (joue && prev && t - prev.t < 0.9) { etat = "top"; num = "TOP"; nom = prev.nom; }
     else if (next && next.t - t <= 5) { etat = "count"; num = String(Math.ceil(next.t - t - 1e-6)); }
     $("dCd").className = "cd" + (etat ? " " + etat : ""); $("dNum").textContent = num; $("dNom").textContent = nom;
   }
