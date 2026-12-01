@@ -173,6 +173,7 @@ body.en-direct #cadence::after{content:" · ● direct";color:#e5484d;font-weigh
       <option value="copy">Copier la liste</option>
       <option value="publier">Publier en ligne (lien de suivi)</option>
       <option value="direct" id="optDirect">Direct pour les invités</option>
+      <option value="sync">Synchroniser avec un autre appareil</option>
     </select>
   </div>
 </header>
@@ -325,7 +326,7 @@ if (!store.projects.length) store.projects.push({ id: uid(), nom: "Mon projet", 
 let project = store.projects.find(p => p.id === store.current) || store.projects[0];
 store.current = project.id;
 let direct = false, directH = 0, rapportH = 0; // mode invité et lien de suivi (voir plus bas)
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} envoyerDirect(); republierPlusTard(); };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} envoyerDirect(); republierPlusTard(); synchroPlusTard(); };
 const media = new Map(); // id du morceau → { url, peaks, pps, duration }
 
 // LES SONS SONT GARDÉS SUR L'APPAREIL (base locale du navigateur / de l'app) : en rouvrant Time Code on retrouve
@@ -1007,6 +1008,7 @@ $("exp").onchange = e => {
   if (!what) return;
   if (what === "publier") return publier(); // publie tout le projet, même un morceau sans marqueur
   if (what === "direct") return basculerDirect();
+  if (what === "sync") return lierAppareil();
   if (!rows().length) return toast("Aucun marqueur à exporter.");
   // Dans l'app iPhone, c'est l'app qui ouvre le menu de partage (AirDrop, Mail, Fichiers, Messages…).
   const app = window.ReactNativeWebView;
@@ -1110,6 +1112,110 @@ async function pousserDirect() {
   }
 }
 setInterval(() => { if (direct) pousserDirect(); }, 10000);
+
+// ---------- Synchronisation entre appareils ----------
+// MÊMES PROJETS SUR L'IPHONE ET L'ORDINATEUR (demande de Mathieu) : les deux appareils partagent un code secret ;
+// projets, morceaux, marqueurs et TC de début passent par internet, les SONS RESTENT SUR CHAQUE APPAREIL (on
+// réimporte le même fichier une fois : il retrouve ses marqueurs). Sans réseau tout continue en local et se
+// rattrape au retour. Si les deux appareils changent le même projet en même temps, le dernier qui envoie gagne.
+const canon = v => JSON.stringify(v, (k, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
+const pourSync = p => { const { current, ...q } = p; return canon({ ...q, songs: q.songs.filter(s => !s.demo) }); }; // le morceau ouvert et l'exemple restent propres à l'appareil
+const CLE_BASE = "time-code-sync-base"; // ce que les deux appareils avaient en commun la dernière fois
+let syncBase = { version: 0, projets: {} };
+try { syncBase = JSON.parse(localStorage.getItem(CLE_BASE)) || syncBase; } catch (e) {}
+let syncEnCours = false, syncH = 0;
+async function rpc(nom, corps) {
+  const res = await fetch(EN_LIGNE.replace("time_code_publier", nom), { method: "POST", headers: { apikey: CLE_PUBLIQUE, "Content-Type": "application/json" }, body: JSON.stringify(corps) });
+  if (!res.ok) throw new Error(res.status);
+  return res.json();
+}
+const ids = () => ({ p_id: "s" + store.sync.code, p_cle: store.sync.code });
+// Fusion à trois : pour chaque projet, celui qui a changé depuis la dernière synchro l'emporte ; changé des deux côtés → cet appareil.
+function fusionner(distants) {
+  const L = new Map(store.projects.map(p => [p.id, pourSync(p)])), D = new Map(distants.map(p => [p.id, canon(p)])), B = syncBase.projets;
+  const out = [];
+  for (const id of new Set([...L.keys(), ...D.keys()])) {
+    const l = L.get(id), d = D.get(id), b = B[id];
+    if (l && d) out.push(l !== b ? l : d);
+    else if (l) { if (b === undefined || l !== b) out.push(l); } // nouveau ici, sinon supprimé là-bas
+    else if (b === undefined || d !== b) out.push(d); // nouveau là-bas, sinon supprimé ici
+  }
+  return out;
+}
+function appliquer(textes) {
+  if (canon(store.projects.map(p => JSON.parse(pourSync(p)))) === canon(textes.map(t => JSON.parse(t)))) return;
+  const avant = project.current;
+  store.projects = textes.map(t => {
+    const p = JSON.parse(t), loc = store.projects.find(x => x.id === p.id);
+    p.songs.push(...(loc?.songs.filter(s => s.demo) ?? []));
+    p.current = loc?.current && p.songs.some(s => s.id === loc.current) ? loc.current : (p.songs[0]?.id ?? null);
+    return p;
+  });
+  if (!store.projects.length) store.projects.push({ id: uid(), nom: "Mon projet", fps: "25", current: null, songs: [] });
+  project = store.projects.find(p => p.id === store.current) || store.projects[0];
+  store.current = project.id;
+  try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {}
+  fpsSel.value = project.fps; renderProjects();
+  if (project.current !== avant) select(project.current); else { renderSongs(); renderMarks(); tick(true); }
+}
+async function synchroniser() {
+  if (!store.sync || syncEnCours || !navigator.onLine) return;
+  // pas pendant qu'on déplace un marqueur ou qu'on tape : on réessaie un peu plus tard
+  const ici = document.activeElement;
+  if (drag || !$("tcEdit").hidden || ici?.closest?.("#songs,#marks") || ici?.id === "projNom") return synchroPlusTard(3000);
+  syncEnCours = true;
+  try {
+    for (let essai = 0; essai < 5; essai++) {
+      const distant = await rpc("time_code_sync_lire", ids());
+      const dv = distant?.version ?? 0, textes = fusionner(distant?.donnees?.projets ?? []);
+      let v = dv;
+      if (canon(textes.map(t => JSON.parse(t))) !== canon(distant?.donnees?.projets ?? null)) {
+        v = await rpc("time_code_sync_ecrire", { ...ids(), p_donnees: { projets: textes.map(t => JSON.parse(t)) }, p_version: dv });
+        if (v === -1) continue; // l'autre appareil a écrit entre-temps : on relit et on refusionne
+      }
+      appliquer(textes);
+      syncBase = { version: v, projets: Object.fromEntries(textes.map(t => [JSON.parse(t).id, t])) };
+      try { localStorage.setItem(CLE_BASE, JSON.stringify(syncBase)); } catch (e) {}
+      return true;
+    }
+  } catch (e) { return false; }
+  finally { syncEnCours = false; }
+}
+function synchroPlusTard(ms = 1500) { if (store.sync) { clearTimeout(syncH); syncH = setTimeout(synchroniser, ms); } }
+setInterval(() => { if (!document.hidden) synchroniser(); }, 10000);
+addEventListener("focus", () => synchroniser());
+addEventListener("online", () => synchroniser());
+document.addEventListener("visibilitychange", () => { if (!document.hidden) synchroniser(); });
+
+const LETTRES = "abcdefghjkmnpqrstuvwxyz23456789"; // sans 0/o, 1/l/i : le code se recopie sans erreur
+const joli = c => c.match(/.{1,4}/g).join("-");
+async function lierAppareil() {
+  if (store.sync) return showText("Code de synchronisation : tapez-le sur l'autre appareil (Exporter › Synchroniser)", joli(store.sync.code));
+  let saisi = "";
+  try { saisi = prompt("Code affiché sur l'autre appareil ?\n(laissez vide pour créer un nouveau code)") ; } catch (e) {}
+  if (saisi === null) return;
+  const code = (saisi || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!code) {
+    store.sync = { code: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => LETTRES[b % LETTRES.length]).join("") };
+    syncBase = { version: 0, projets: {} };
+    if (!(await synchroniser())) { delete store.sync; return toast("Synchronisation impossible : vérifiez la connexion internet."); }
+    save(); return lierAppareil();
+  }
+  if (code.length !== 12) return toast("Le code fait 12 caractères, par exemple abcd-efgh-jkmn.");
+  toast("Recherche du code…");
+  let distant;
+  try { distant = await rpc("time_code_sync_lire", { p_id: "s" + code, p_cle: code }); }
+  catch (e) { return toast("Synchronisation impossible : vérifiez la connexion internet."); }
+  if (!distant) return toast("Code inconnu : vérifiez-le sur l'autre appareil.");
+  // les projets vides de cet appareil (sans morceau à soi) ne viennent pas encombrer l'autre
+  const garder = store.projects.filter(p => p.songs.some(s => !s.demo));
+  if (garder.length) store.projects = garder;
+  store.sync = { code }; syncBase = { version: 0, projets: {} };
+  if (!garder.length) { store.projects = []; appliquer(distant.donnees.projets.map(canon)); }
+  await synchroniser(); save();
+  switchProject(project.id);
+  toast("Synchronisé ! Importez les sons sur cet appareil : chaque morceau retrouve ses marqueurs.");
+}
 
 // ---------- Projets ----------
 function renderProjects() {
@@ -1215,6 +1321,7 @@ addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("drop").hidden = true; importFiles([...e.dataTransfer.files]); });
 
 renderProjects(); renderSongs(); select(project.current); loadDemo(); vue("liste");
+synchroPlusTard(300); // rattrape ce qui a changé sur l'autre appareil pendant que celui-ci était fermé
 $("retour").onclick = () => vue("liste");
 // UNE ERREUR NE DOIT JAMAIS FIGER L'ÉCRAN : la boucle repart à chaque image même si un calcul a échoué,
 // et l'erreur s'affiche pour qu'on puisse la signaler.
