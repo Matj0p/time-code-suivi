@@ -72,9 +72,20 @@ header{margin-bottom:12px}
 .cd.top .cd-num,.cd.top .cd-name,.cd.top .cd-rem{color:#fff}
 
 canvas#wave{display:block;width:100%;height:170px;background:var(--wave-bg);border:1px solid var(--line);border-radius:8px;touch-action:none;cursor:text}
-.transport{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
-.transport button{min-width:52px}
-.transport #bPlay{min-width:90px;font-size:18px}
+/* COMMANDES (demande de Mathieu) : lecture au centre, sauts de marqueur en marqueur de chaque côté, et un large bouton
+   pour poser un marqueur à l'oreille sans viser. L'image par image reste au clavier (← →), le zoom se fait en pinçant. */
+.transport{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:center;justify-content:center;padding:6px 0 2px;width:100%;max-width:300px;margin:0 auto}
+.transport svg{fill:currentColor;display:block}
+.rond{width:56px;height:56px;padding:0;border:0;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--fg) 7%,transparent);transition:transform .1s,background .1s}
+.rond svg{width:24px;height:24px}
+#bPlay{width:76px;height:76px;background:var(--accent);color:var(--accent-fg)}
+#bPlay svg{width:34px;height:34px}
+#bPlay .i-pause,#bPlay.joue .i-lire{display:none}
+#bPlay.joue .i-pause{display:inline}
+.rond:active,#bMark:active{transform:scale(.94)}
+#bMark{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;min-height:50px;border:0;border-radius:25px;
+  font-size:16px;font-weight:600;color:var(--mark);background:color-mix(in srgb,var(--mark) 14%,transparent)}
+#bMark svg{width:20px;height:20px}
 .keys{font-size:12px;color:var(--muted);line-height:1.8;margin:0;text-align:center}
 kbd{font-family:var(--f-tc);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--panel)}
 
@@ -213,14 +224,12 @@ body.en-direct #cadence::after{content:" · ● direct";color:#e5484d;font-weigh
   <div class="panel" id="pnlOnde">
     <canvas id="wave" tabindex="0" aria-label="Forme d'onde : cliquez ou glissez pour vous déplacer"></canvas>
     <div class="transport">
-      <button id="bPrevF" title="Image précédente (←)" aria-label="Image précédente">◀ 1 i</button>
-      <button id="bPlay" class="primary" title="Lecture / pause (Espace)" aria-label="Lecture">▶</button>
-      <button id="bNextF" title="Image suivante (→)" aria-label="Image suivante">1 i ▶</button>
-      <button id="bMark" title="Poser un marqueur ici (M)">+ Marqueur</button>
-      <button id="bZoomOut" class="touch-only" aria-label="Dézoomer">−</button>
-      <button id="bZoomIn" class="touch-only" aria-label="Zoomer">+</button>
+      <button id="bPrevM" class="rond" title="Marqueur précédent (↑)" aria-label="Marqueur précédent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h2.4v14H5zM20 5.6v12.8a.8.8 0 0 1-1.2.7L8.9 12.7a.8.8 0 0 1 0-1.4l9.9-6.4a.8.8 0 0 1 1.2.7z"/></svg></button>
+      <button id="bPlay" class="rond" title="Lecture / pause (Espace)" aria-label="Lecture"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-lire" d="M7 4.8v14.4a1 1 0 0 0 1.5.9l11.6-7.2a1 1 0 0 0 0-1.8L8.5 3.9A1 1 0 0 0 7 4.8z"/><path class="i-pause" d="M7 4h3.2a.8.8 0 0 1 .8.8v14.4a.8.8 0 0 1-.8.8H7a.8.8 0 0 1-.8-.8V4.800a.8.8 0 0 1 .8-.8zM13.800 4H17a.8.8 0 0 1 .8.8v14.4a.8.8 0 0 1-.8.8h-3.200a.8.8 0 0 1-.8-.8V4.800a.8.8 0 0 1 .8-.8z"/></svg></button>
+      <button id="bNextM" class="rond" title="Marqueur suivant (↓)" aria-label="Marqueur suivant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.600 5H19v14h-2.400zM4 5.600v12.800a.8.8 0 0 0 1.200.7l9.900-6.400a.8.8 0 0 0 0-1.400L5.200 4.900A.8.8 0 0 0 4 5.600z"/></svg></button>
+      <button id="bMark" title="Poser un marqueur ici (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h2v18H5zM8.500 4h10.800a.6.6 0 0 1 .5.9L17.500 8.500l2.300 3.600a.6.6 0 0 1-.5.9H8.500z"/></svg>Poser un marqueur</button>
     </div>
-    <p class="keys touch-only">Glissez sur l'onde pour vous déplacer · pincez pour zoomer · touchez pour lire ou mettre en pause · appui long sur un marqueur pour le déplacer</p>
+    <p class="keys touch-only">Glissez sur l'onde pour vous déplacer · pincez pour zoomer · touchez pour lire · appui long sur un marqueur pour le déplacer</p>
     <p class="keys">
       <kbd>Espace</kbd> lecture · <kbd>J</kbd><kbd>K</kbd><kbd>L</kbd> arrière / stop / avant (plusieurs appuis = plus vite) ·
       <kbd>←</kbd><kbd>→</kbd> une image (<kbd>Maj</kbd> : une seconde) · <kbd>↑</kbd><kbd>↓</kbd> marqueur précédent / suivant ·
@@ -376,7 +385,9 @@ const sortie = s => { const t = borne(s, "sortie")?.t; return t > entree(s) ? t 
 const suivante = s => s && !s.demo ? project.songs.slice(project.songs.indexOf(s) + 1).find(x => !x.demo) : undefined;
 
 const $ = id => document.getElementById(id);
-const audio = $("audio");
+// DEUX LECTEURS : « audio » joue la chanson en cours ; « autre » tient la suivante prête à partir (voir « Relais »).
+let audio = $("audio"), autre = new Audio(); autre.preload = "auto";
+const lecteurs = [audio, autre];
 const canvas = $("wave"), ctx2 = canvas.getContext("2d");
 
 function toast(msg) {
@@ -461,12 +472,13 @@ async function loadDemo() {
 
 // ---------- Sélection et rendu ----------
 let view = { start: 0, dur: 1 };
-function select(id) {
-  pre = null; arme = null; stopShuttle(); audio.pause(); voulu = null;
+function select(id, relaye = false) { // relaye : la chanson joue déjà dans « audio », on ne touche pas au son
+  pre = null; arme = null; stopShuttle();
+  if (relaye) voulu = null; else { annulerRelais(); audio.pause(); plancher = 0; } // même son rouvert : la barre reste où elle est
   if (attente?.id !== id) attente = null;
   project.current = id; save();
   const m = media.get(id);
-  if (m) { if (audio.src !== m.url) { audio.src = m.url; voulu = entree(song()) || null; } } else { audio.removeAttribute("src"); audio.load(); }
+  if (m) { if (!relaye && audio.src !== m.url) { audio.src = m.url; voulu = entree(song()) || null; } } else { voulu = null; audio.removeAttribute("src"); audio.load(); }
   view = { start: 0, dur: m ? m.duration : 1 };
   renderSongs(); renderMarks(); tick(true);
   if (!m && id) retrouverSon(id).then(ok => {
@@ -503,8 +515,8 @@ const now = () => audio.src ? (voulu ?? audio.currentTime) : 0;
 let pre = null, topDebut = 0, topNom = ""; // pre = { fin, de, lance } ; topDebut = jusqu'à quand afficher « TOP » au départ ou à la sortie
 // ENCHAÎNEMENT : arme = chanson qui joue et n'a pas encore atteint sa sortie ; attente = chanson suivante prête à partir
 // (auto : elle part toute seule ; sinon le timecode est arrêté jusqu'au prochain « lecture »).
-let arme = null, attente = null;
-const heard = () => (pre && performance.now() < pre.fin) ? pre.de - (pre.fin - performance.now()) / 1000 : (!audio.paused && audio.src) ? Math.max(0, audio.currentTime - (store.latency || 0) / 1000) : now();
+let arme = null, attente = null, plancher = 0; // plancher : après un relais, le TC ne s'affiche pas avant l'entrée
+const heard = () => (pre && performance.now() < pre.fin) ? pre.de - (pre.fin - performance.now()) / 1000 : (!audio.paused && audio.src) ? Math.max(plancher, audio.currentTime - (store.latency || 0) / 1000) : now();
 
 function renderSongs() {
   const ul = $("songs"); ul.textContent = "";
@@ -609,22 +621,62 @@ function sauter() {
 }
 function seek(t) {
   if (!audio.src) return;
+  annulerRelais(); plancher = 0;
   arme = null; // sauter par-dessus la sortie ne fait pas changer de chanson
   const p = Math.max(0, Math.min(duration(), t));
   if (audio.paused) { voulu = p; clearTimeout(sautH); sautH = setTimeout(sauter, 150); }
   else { voulu = null; sautDepuis = performance.now(); try { audio.currentTime = p; } catch (e) {} }
   tick(true);
 }
-audio.addEventListener("canplay", () => { if (audio.paused) sauter(); });
+for (const el of lecteurs) {
+el.addEventListener("canplay", () => { if (el === audio && audio.paused) sauter(); });
 // Premier « play » d'un son pas encore chargé : on démarre en silence, on saute à la barre, puis on remet le son.
-audio.addEventListener("playing", () => {
+el.addEventListener("playing", () => {
+  if (el !== audio) return;
   if (voulu != null && Math.abs(audio.currentTime - voulu) > 0.2) { sautDepuis = performance.now(); audio.currentTime = voulu; }
   else audio.muted = false;
   voulu = null;
 });
-audio.addEventListener("seeked", () => { audio.muted = false; });
+el.addEventListener("seeked", () => { if (el === audio) audio.muted = false; });
+el.onplay = el.onpause = el.onratechange = () => { if (el === audio) { tick(true); envoyerDirect(); } };
+el.onseeked = () => { if (el === audio) envoyerDirect(); };
+el.onended = () => { if (el !== audio) return; audio.playbackRate = 1; if (arme && arme === project.current) finChanson(); tick(true); envoyerDirect(); };
+}
+
+// ---------- Relais : enchaîner sans trou ----------
+// IMMÉDIAT (demande de Mathieu : « des fois je vais pas avoir de transition ») : charger puis lancer un son prend
+// une fraction de seconde. La chanson suivante est donc calée d'avance sur son entrée dans le second lecteur ; on la
+// lance en silence une fois pour mesurer son temps de démarrage, puis on la fait partir juste ce qu'il faut avant la sortie.
+let relais = null; // { id, url, de, lat, pret, parti }
+function annulerRelais() { if (relais?.parti) { autre.pause(); relais = null; } }
+async function preparerRelais(n) {
+  const a = autre, r = relais = { id: n.id, url: media.get(n.id).url, de: entree(n), lat: 0.05, pret: false, parti: false };
+  const jusqua = async ok => { for (const t0 = performance.now(); !ok(); await new Promise(f => setTimeout(f, 4))) if (relais !== r || performance.now() - t0 > 4000) throw 0; };
+  try {
+    a.muted = true; if (a.src !== r.url) a.src = r.url; a.playbackRate = 1;
+    for (let k = 0; k < 2; k++) { // 1er tour : l'iPhone charge vraiment le son ; 2e : mesure depuis l'entrée
+      const d = a.currentTime, t0 = performance.now();
+      await a.play(); await jusqua(() => a.currentTime > d + 0.02);
+      r.lat = Math.max(0, Math.min(0.4, (performance.now() - t0) / 1000 - (a.currentTime - d)));
+      a.pause(); a.currentTime = r.de; await jusqua(() => !a.seeking);
+    }
+    a.muted = false; r.pret = true;
+  } catch (e) { if (relais === r) { a.pause(); r.rate = true; } } // raté : enchaînement ordinaire, avec un petit trou
+}
+function suivreRelais() { // à chaque image
+  const s = song(), n = s?.apres === "enchainer" ? suivante(s) : null;
+  if (!n || !media.has(n.id)) return;
+  if (!relais || relais.id !== n.id || relais.url !== media.get(n.id).url || relais.de !== entree(n)) {
+    if (relais?.parti) return;
+    if (relais && !relais.pret && !relais.rate) { relais = null; autre.pause(); return; } // préparation en cours : elle s'arrête, on reprend à l'image suivante
+    if (autre.paused) preparerRelais(n);
+    return;
+  }
+  if (!relais.pret || relais.parti || arme !== s.id || audio.paused || audio.seeking || voulu != null || audio.playbackRate !== 1) return;
+  if (Math.min(sortie(s), audio.duration || duration()) - audio.currentTime <= relais.lat + 0.008) { relais.parti = true; autre.play().catch(() => {}); }
+}
 function stopShuttle() { if (shuttle) envoyerDirect(); shuttle = 0; }
-function stopAll() { pre = null; attente = null; stopShuttle(); audio.pause(); audio.playbackRate = 1; tick(true); }
+function stopAll() { annulerRelais(); pre = null; attente = null; stopShuttle(); audio.pause(); audio.playbackRate = 1; tick(true); }
 function demarrer() {
   attente = null;
   audio.playbackRate = 1;
@@ -636,6 +688,12 @@ function demarrer() {
 function finChanson() {
   const s = song(), n = suivante(s);
   arme = null; topDebut = performance.now() + 900; topNom = borne(s, "sortie")?.name || "Fin du morceau";
+  if (n && relais?.parti && relais.id === n.id) { // la suivante est déjà lancée : on passe dessus
+    const vieux = audio, de = relais.de, t0 = performance.now();
+    audio = autre; autre = vieux; relais = null; plancher = de; attente = null;
+    (function couper() { if (audio.currentTime > de || performance.now() - t0 > 300) vieux.pause(); else setTimeout(couper, 3); })(); // jamais de silence entre les deux
+    return select(n.id, true);
+  }
   stopAll();
   if (!n) return;
   attente = { id: n.id, auto: s.apres === "enchainer" };
@@ -664,9 +722,13 @@ function backward() {
 }
 function stepFrames(n) { stopAll(); const r = R(); seek(frameToSec(secToFrame(now(), r) + n, r)); }
 function jumpMark(dir) {
-  const list = sorted(song()); if (!list.length) return;
-  const t = now(), mk = dir > 0 ? list.find(m => m.t > t + 0.001) : list.reverse().find(m => m.t < t - 0.001);
-  if (mk) { stopAll(); seek(mk.t); }
+  if (!audio.src) return toast("Importez d'abord un son.");
+  const joue = !audio.paused && !pre && !shuttle, t = now(), list = sorted(song());
+  // en lecture, « précédent » laisse une seconde de marge : sinon on retomberait toujours sur le marqueur qu'on vient de passer
+  const mk = dir > 0 ? list.find(m => m.t > t + 0.001) : list.reverse().find(m => m.t < t - (joue ? 1 : 0.001));
+  if (!mk && dir > 0) return toast("Pas de marqueur après.");
+  if (!joue || mk?.role === "sortie") stopAll(); // en lecture on continue depuis le marqueur, sauf sur la sortie
+  seek(mk ? mk.t : 0);
 }
 function addMarker() {
   const s = song(); if (!s || !audio.src) return toast("Importez d'abord un son.");
@@ -676,9 +738,6 @@ function addMarker() {
   save(); renderMarks(); draw();
   toast(`Marqueur posé à ${framesToTC(startFrames(s) + secToFrame(t, r), r)}`);
 }
-audio.onplay = audio.onpause = audio.onratechange = () => { tick(true); envoyerDirect(); };
-audio.onseeked = envoyerDirect;
-audio.onended = () => { audio.playbackRate = 1; if (arme && arme === project.current) finChanson(); tick(true); envoyerDirect(); };
 
 // ---------- Compte à rebours vers le prochain marqueur ----------
 // POUR DONNER LES TOPS : 5, 4, 3, 2, 1 en secondes avant chaque marqueur, puis « TOP » quand on passe dessus.
@@ -718,6 +777,7 @@ function tick(force) {
     if (!pre.lance && p >= pre.fin - (store.latency || 0)) { pre.lance = true; demarrer(); } // déjà calé sur 0 au lancement
     if (pre && p >= pre.fin) { pre = null; topDebut = p + 900; topNom = "Début du morceau"; }
   }
+  suivreRelais();
   // on coupe sur la position du SON (pas celle entendue) : le Bluetooth finit de jouer ce qui précède la sortie
   if (!audio.paused && !pre && !audio.seeking && voulu == null) {
     if (audio.currentTime < sortie(song())) arme = project.current; else if (arme && arme === project.current) finChanson();
@@ -736,7 +796,7 @@ function tick(force) {
     $("songName").textContent = s ? s.name.replace(/\.[^.]+$/, "") : "—";
     $("cadence").textContent = `${r.label} i/s`;
     $("speed").textContent = shuttle ? `◀ ${shuttle}×` : (!audio.paused && audio.playbackRate !== 1 ? `▶ ${audio.playbackRate}×` : "");
-    $("bPlay").textContent = playing ? "❚❚" : "▶";
+    $("bPlay").classList.toggle("joue", playing);
     $("bPlay").setAttribute("aria-label", playing ? "Pause" : "Lecture");
     countdown(t, playing);
     draw(); highlightMark(force);
@@ -1341,12 +1401,10 @@ $("lat").onchange = e => { store.latency = Math.max(0, Math.min(2000, Math.round
 $("bImport").onclick = () => $("fileIn").click();
 $("fileIn").onchange = async e => { await importFiles([...e.target.files]); e.target.value = ""; };
 $("bPlay").onclick = playPause;
-$("bPrevF").onclick = () => stepFrames(-1); $("bNextF").onclick = () => stepFrames(1);
+$("bPrevM").onclick = () => jumpMark(-1); $("bNextM").onclick = () => jumpMark(1);
 $("bMark").onclick = addMarker;
 $("songPrev").onclick = () => songStep(-1);
 $("songNext").onclick = () => songStep(1);
-$("bZoomIn").onclick = () => { if (TACTILE.matches) { zoomDoigt = Math.max(0.5, Math.min(duration() || 1, zoomDoigt) / 2); tick(true); } else setZoom(view.dur / 2, heard()); };
-$("bZoomOut").onclick = () => { if (TACTILE.matches) { zoomDoigt = Math.min(duration() || 1, zoomDoigt * 2); tick(true); } else setZoom(view.dur * 2, heard()); };
 
 document.addEventListener("keydown", e => {
   const tag = e.target.tagName;
