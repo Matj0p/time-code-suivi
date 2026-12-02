@@ -86,6 +86,8 @@ canvas#wave{display:block;width:100%;height:170px;background:var(--wave-bg);bord
 #bMark{width:100%;display:flex;align-items:center;justify-content:center;gap:10px;min-height:50px;border:0;border-radius:25px;
   font-size:16px;font-weight:600;color:var(--mark);background:color-mix(in srgb,var(--mark) 14%,transparent)}
 #bMark svg{width:20px;height:20px}
+.preroll{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;color:var(--muted)}
+.preroll select{border-radius:21px;padding:6px 14px;font-weight:600;color:var(--fg)}
 .keys{font-size:12px;color:var(--muted);line-height:1.8;margin:0;text-align:center}
 kbd{font-family:var(--f-tc);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--panel)}
 
@@ -173,8 +175,6 @@ body.en-direct #cadence::after{content:" · ● direct";color:#e5484d;font-weigh
     <select id="fps" aria-label="Cadence du projet"></select>
     <label class="lat" title="Retard de l'enceinte ou du casque Bluetooth : le timecode et les tops se recalent sur ce que l'on entend">Retard Bluetooth
       <input id="lat" type="number" min="0" max="2000" step="10" inputmode="numeric"> ms</label>
-    <label class="lat" title="Décompte avant le début du morceau quand on lance la lecture depuis le début (0 = aucun)">Pré-roll
-      <input id="pre" type="number" min="0" max="60" step="1" inputmode="numeric"> s</label>
     <label class="lat touch-only" title="Inverse le sens du glisser au doigt en mode paysage"><input id="inv" type="checkbox"> Glisser inversé</label>
     <button id="bImport" class="primary">Importer</button>
     <input id="fileIn" type="file" multiple hidden
@@ -228,6 +228,7 @@ body.en-direct #cadence::after{content:" · ● direct";color:#e5484d;font-weigh
       <button id="bPlay" class="rond" title="Lecture / pause (Espace)" aria-label="Lecture"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="i-lire" d="M7 4.8v14.4a1 1 0 0 0 1.5.9l11.6-7.2a1 1 0 0 0 0-1.8L8.5 3.9A1 1 0 0 0 7 4.8z"/><path class="i-pause" d="M7 4h3.2a.8.8 0 0 1 .8.8v14.4a.8.8 0 0 1-.8.8H7a.8.8 0 0 1-.8-.8V4.800a.8.8 0 0 1 .8-.8zM13.800 4H17a.8.8 0 0 1 .8.8v14.4a.8.8 0 0 1-.8.8h-3.200a.8.8 0 0 1-.8-.8V4.800a.8.8 0 0 1 .8-.8z"/></svg></button>
       <button id="bNextM" class="rond" title="Marqueur suivant (↓)" aria-label="Marqueur suivant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.600 5H19v14h-2.400zM4 5.600v12.800a.8.8 0 0 0 1.200.7l9.900-6.400a.8.8 0 0 0 0-1.400L5.200 4.900A.8.8 0 0 0 4 5.600z"/></svg></button>
       <button id="bMark" title="Poser un marqueur ici (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h2v18H5zM8.500 4h10.800a.6.6 0 0 1 .5.9L17.500 8.500l2.300 3.600a.6.6 0 0 1-.5.9H8.500z"/></svg>Poser un marqueur</button>
+      <label class="preroll" title="Décompte avant l'entrée de la chanson quand on lance la lecture">Pré-roll <select id="pre"></select></label>
     </div>
     <p class="keys touch-only">Glissez sur l'onde pour vous déplacer · pincez pour zoomer · touchez pour lire · appui long sur un marqueur pour le déplacer</p>
     <p class="keys">
@@ -1393,8 +1394,12 @@ fpsSel.onchange = () => {
   save(); renderSongs(); renderMarks(); tick(true); fpsSel.blur();
 };
 $("lat").value = store.latency || 0;
-$("pre").value = store.preroll ?? 5;
-$("pre").onchange = e => { store.preroll = Math.max(0, Math.min(60, Math.round(+e.target.value || 0))); e.target.value = store.preroll; save(); };
+// Le pré-roll se choisit à côté du bouton lecture, et l'appareil garde le dernier choix.
+const choixPre = [...Array(16).keys(), 20, 30, 45, 60], preActuel = store.preroll ?? 5;
+if (!choixPre.includes(preActuel)) choixPre.push(preActuel);
+choixPre.sort((a, b) => a - b).forEach(n => $("pre").add(new Option(n ? `${n} seconde${n > 1 ? "s" : ""}` : "Aucun", n)));
+$("pre").value = preActuel;
+$("pre").onchange = e => { store.preroll = +e.target.value; save(); e.target.blur(); };
 $("inv").checked = !!store.invJog;
 $("inv").onchange = e => { store.invJog = e.target.checked; save(); };
 $("lat").onchange = e => { store.latency = Math.max(0, Math.min(2000, Math.round(+e.target.value || 0))); e.target.value = store.latency; save(); };
