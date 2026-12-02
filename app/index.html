@@ -727,7 +727,11 @@ function jumpMark(dir) {
   const joue = !audio.paused && !pre && !shuttle, t = now(), list = sorted(song());
   // en lecture, « précédent » laisse une seconde de marge : sinon on retomberait toujours sur le marqueur qu'on vient de passer
   const mk = dir > 0 ? list.find(m => m.t > t + 0.001) : list.reverse().find(m => m.t < t - (joue ? 1 : 0.001));
-  if (!mk && dir > 0) return toast("Pas de marqueur après.");
+  if (!mk && dir > 0) { // plus de marqueur : on passe à l'entrée de la chanson suivante, en continuant de jouer si ça jouait
+    const n = suivante(song()); if (!n) return toast("Pas de marqueur ni de chanson après.");
+    stopAll(); if (joue) attente = { id: n.id, auto: true };
+    return select(n.id);
+  }
   if (!joue || mk?.role === "sortie") stopAll(); // en lecture on continue depuis le marqueur, sauf sur la sortie
   seek(mk ? mk.t : 0);
 }
