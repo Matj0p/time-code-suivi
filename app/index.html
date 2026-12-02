@@ -104,6 +104,9 @@ td{padding:4px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
 td input{width:100%}
 td.n{font-family:var(--f-tc);color:var(--muted);width:2.5em}
 td.act{white-space:nowrap;width:1%}
+.tcrole{display:flex;gap:6px}
+@media (max-width:700px){.tcrole{flex-direction:column;gap:4px}}
+button:disabled{opacity:.35;cursor:default}
 tr.cur td{background:color-mix(in srgb,var(--mark) 14%,transparent)}
 .empty{color:var(--muted);padding:14px 6px}
 .toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:8px;max-width:calc(100% - 32px);font-size:13px;z-index:20}
@@ -349,18 +352,28 @@ const sons = (() => {
   };
 })();
 const essayes = new Set();
-async function retrouverSon(id) { // charge le son gardé d'un morceau, une seule tentative par ouverture
-  if (media.has(id) || essayes.has(id)) return false;
-  essayes.add(id);
-  const v = await sons.lire(id);
-  if (!v?.buf) return false;
-  try { media.set(id, { url: URL.createObjectURL(new Blob([v.buf], { type: v.type || "audio/wav" })), ...(await analyse(v.buf)) }); return true; }
-  catch (e) { return false; }
+const recherches = new Map(); // une seule tentative par ouverture, partagée entre le préchargement et l'ouverture du morceau
+function retrouverSon(id) { // charge le son gardé d'un morceau
+  if (!recherches.has(id)) recherches.set(id, (async () => {
+    try {
+      const v = await sons.lire(id);
+      if (v?.buf) { const info = await analyse(v.buf); if (!media.has(id)) media.set(id, { url: URL.createObjectURL(new Blob([v.buf], { type: v.type || "audio/wav" })), ...info }); }
+    } catch (e) {}
+    if (!media.has(id)) essayes.add(id);
+    return media.has(id);
+  })());
+  return recherches.get(id);
 }
 const R = () => rateOf(project.fps);
 const song = () => project.songs.find(s => s.id === project.current) || null;
 const startFrames = s => s ? (parseTC(s.start, R()) ?? 0) : 0;
 const sorted = s => (s?.markers || []).slice().sort((a, b) => a.t - b.t);
+// ENTRÉE ET SORTIE (demande de Mathieu) : un marqueur peut dire où l'on entre dans la chanson et où l'on en sort.
+// Sans marqueur, la chanson va de son début à sa fin.
+const borne = (s, role) => s?.markers.find(m => m.role === role);
+const entree = s => borne(s, "entree")?.t ?? 0;
+const sortie = s => { const t = borne(s, "sortie")?.t; return t > entree(s) ? t : Infinity; }; // sortie avant l'entrée : ignorée
+const suivante = s => s && !s.demo ? project.songs.slice(project.songs.indexOf(s) + 1).find(x => !x.demo) : undefined;
 
 const $ = id => document.getElementById(id);
 const audio = $("audio");
@@ -449,13 +462,22 @@ async function loadDemo() {
 // ---------- Sélection et rendu ----------
 let view = { start: 0, dur: 1 };
 function select(id) {
-  pre = null; stopShuttle(); audio.pause(); voulu = null;
+  pre = null; arme = null; stopShuttle(); audio.pause(); voulu = null;
+  if (attente?.id !== id) attente = null;
   project.current = id; save();
   const m = media.get(id);
-  if (m) { if (audio.src !== m.url) audio.src = m.url; } else { audio.removeAttribute("src"); audio.load(); }
+  if (m) { if (audio.src !== m.url) { audio.src = m.url; voulu = entree(song()) || null; } } else { audio.removeAttribute("src"); audio.load(); }
   view = { start: 0, dur: m ? m.duration : 1 };
   renderSongs(); renderMarks(); tick(true);
-  if (!m && id) retrouverSon(id).then(ok => { if (ok && project.current === id) select(id); });
+  if (!m && id) retrouverSon(id).then(ok => {
+    if (project.current !== id) return;
+    if (ok && media.has(id)) select(id);
+    else if (attente?.auto) { attente.auto = false; toast("Le son de cette chanson manque sur cet appareil : réimportez-le."); }
+  });
+  if (m) {
+    const n = suivante(song()); if (n) retrouverSon(n.id); // prête d'avance, pour enchaîner sans trou
+    if (attente?.auto) demarrer();
+  }
 }
 // passer au morceau précédent / suivant du projet
 function vue(nom) { // "liste" ou "chanson"
@@ -478,8 +500,11 @@ const now = () => audio.src ? (voulu ?? audio.currentTime) : 0;
 // la position réellement ENTENDUE, pour que le TC, le compte à rebours et les marqueurs posés à l'oreille tombent juste.
 // PRÉ-ROLL (demande de Mathieu) : lancé depuis le début du morceau, la lecture attend N secondes en comptant
 // 5, 4, 3, 2, 1 ; le timecode tourne avant le début (ex. 00:59:55:00 → 01:00:00:00) et le son part pile à zéro.
-let pre = null, topDebut = 0; // pre = { fin, lance } ; topDebut = jusqu'à quand afficher « TOP » au départ du son
-const heard = () => (pre && performance.now() < pre.fin) ? -(pre.fin - performance.now()) / 1000 : (!audio.paused && audio.src) ? Math.max(0, audio.currentTime - (store.latency || 0) / 1000) : now();
+let pre = null, topDebut = 0, topNom = ""; // pre = { fin, de, lance } ; topDebut = jusqu'à quand afficher « TOP » au départ ou à la sortie
+// ENCHAÎNEMENT : arme = chanson qui joue et n'a pas encore atteint sa sortie ; attente = chanson suivante prête à partir
+// (auto : elle part toute seule ; sinon le timecode est arrêté jusqu'au prochain « lecture »).
+let arme = null, attente = null;
+const heard = () => (pre && performance.now() < pre.fin) ? pre.de - (pre.fin - performance.now()) / 1000 : (!audio.paused && audio.src) ? Math.max(0, audio.currentTime - (store.latency || 0) / 1000) : now();
 
 function renderSongs() {
   const ul = $("songs"); ul.textContent = "";
@@ -489,7 +514,7 @@ function renderSongs() {
   }
   for (const s of project.songs) {
     const li = document.createElement("li"); li.className = "song" + (s.id === project.current ? " on" : "");
-    li.innerHTML = `<span class="info"><span class="name"></span><span class="meta"></span></span><label>début</label><input class="tc-in" aria-label="Timecode de début du morceau"><button aria-label="Retirer le morceau">×</button>`;
+    li.innerHTML = `<span class="info"><span class="name"></span><span class="meta"></span></span><label>début</label><input class="tc-in" aria-label="Timecode de début du morceau"><select aria-label="À la sortie de cette chanson"><option value="">puis pause</option><option value="enchainer">puis enchaîner</option></select><button data-d="-1" aria-label="Monter dans l'ordre">↑</button><button data-d="1" aria-label="Descendre dans l'ordre">↓</button><button class="suppr" aria-label="Retirer le morceau">×</button>`;
     li.querySelector(".name").textContent = s.name.replace(/\.[^.]+$/, "");
     const md = media.get(s.id);
     li.querySelector(".meta").textContent = `${s.markers.length} marqueur${s.markers.length > 1 ? "s" : ""}` + (md ? ` · ${Math.floor(md.duration / 60)} min ${String(Math.round(md.duration % 60)).padStart(2, "0")}` : "");
@@ -502,11 +527,18 @@ function renderSongs() {
       if (f == null) { toast("Timecode invalide. Format attendu : HH:MM:SS:II, par exemple 01:00:00:00."); inp.value = s.start; return; }
       s.start = framesToTC(f, R()); inp.value = s.start; save(); renderMarks(); tick(true);
     };
-    const del = li.querySelector("button");
+    const apres = li.querySelector("select"); apres.value = s.apres || "";
+    apres.onclick = e => e.stopPropagation();
+    apres.onchange = () => { s.apres = apres.value; save(); };
+    for (const b of li.querySelectorAll("[data-d]")) {
+      const i = project.songs.indexOf(s), j = i + +b.dataset.d; b.disabled = !project.songs[j];
+      b.onclick = e => { e.stopPropagation(); project.songs.splice(i, 1); project.songs.splice(j, 0, s); save(); renderSongs(); };
+    }
+    const del = li.querySelector(".suppr");
     del.onclick = e => { // deux clics pour retirer : évite de perdre des marqueurs par erreur
       e.stopPropagation();
       if (!del.dataset.arm) { del.dataset.arm = 1; del.textContent = "Retirer ?"; setTimeout(() => { delete del.dataset.arm; del.textContent = "×"; }, 3000); return; }
-      project.songs = project.songs.filter(x => x !== s); media.delete(s.id); sons.effacer(s.id);
+      project.songs = project.songs.filter(x => x !== s); media.delete(s.id); recherches.delete(s.id); sons.effacer(s.id);
       if (project.current === s.id) project.current = project.songs[0]?.id ?? null;
       save(); select(project.current);
     };
@@ -526,7 +558,7 @@ function renderMarks() {
   s.markers.sort((a, b) => a.t - b.t);
   s.markers.forEach((mk, i) => {
     const tr = document.createElement("tr"); tr.dataset.id = mk.id;
-    tr.innerHTML = `<td class="n">${i + 1}</td><td><input class="tc-in" aria-label="Timecode du marqueur"></td>
+    tr.innerHTML = `<td class="n">${i + 1}</td><td><span class="tcrole"><input class="tc-in" aria-label="Timecode du marqueur"><select aria-label="Rôle du marqueur"><option value="">Repère</option><option value="entree">Entrée</option><option value="sortie">Sortie</option></select></span></td>
       <td><input aria-label="Nom du marqueur"></td><td><input aria-label="Note"></td>
       <td class="act"><button data-a="go">Aller</button> <button data-a="del" aria-label="Supprimer le marqueur">×</button></td>`;
     const [tcI, nameI, noteI] = tr.querySelectorAll("input");
@@ -538,6 +570,15 @@ function renderMarks() {
     };
     nameI.oninput = () => { mk.name = nameI.value; save(); draw(); };
     noteI.oninput = () => { mk.note = noteI.value; save(); };
+    const role = tr.querySelector("select"); role.value = mk.role || "";
+    role.onchange = () => {
+      const v = role.value, autre = borne(s, v === "entree" ? "sortie" : "entree");
+      if (v && autre && autre !== mk && (v === "entree" ? mk.t >= autre.t : mk.t <= autre.t)) { role.value = mk.role || ""; return toast("L'entrée doit être avant la sortie."); }
+      if (v) for (const m of s.markers) if (m.role === v) delete m.role; // une seule entrée et une seule sortie par chanson
+      if (v) mk.role = v; else delete mk.role;
+      if (v && /^(Marqueur \d+|Entrée|Sortie)$/.test(mk.name)) mk.name = v === "entree" ? "Entrée" : "Sortie";
+      arme = null; save(); renderMarks(); tick(true);
+    };
     tr.querySelector('[data-a="go"]').onclick = () => { stopAll(); seek(mk.t); };
     tr.querySelector('[data-a="del"]').onclick = () => { s.markers = s.markers.filter(x => x !== mk); save(); renderMarks(); draw(); };
     tb.append(tr);
@@ -568,6 +609,7 @@ function sauter() {
 }
 function seek(t) {
   if (!audio.src) return;
+  arme = null; // sauter par-dessus la sortie ne fait pas changer de chanson
   const p = Math.max(0, Math.min(duration(), t));
   if (audio.paused) { voulu = p; clearTimeout(sautH); sautH = setTimeout(sauter, 150); }
   else { voulu = null; sautDepuis = performance.now(); try { audio.currentTime = p; } catch (e) {} }
@@ -582,19 +624,32 @@ audio.addEventListener("playing", () => {
 });
 audio.addEventListener("seeked", () => { audio.muted = false; });
 function stopShuttle() { if (shuttle) envoyerDirect(); shuttle = 0; }
-function stopAll() { pre = null; stopShuttle(); audio.pause(); audio.playbackRate = 1; tick(true); }
+function stopAll() { pre = null; attente = null; stopShuttle(); audio.pause(); audio.playbackRate = 1; tick(true); }
 function demarrer() {
+  attente = null;
   audio.playbackRate = 1;
   if (voulu != null && audio.readyState < 2) audio.muted = true; else sauter();
   audio.play().catch(() => { audio.muted = false; });
 }
+// SORTIE D'UNE CHANSON : le son et le timecode s'arrêtent, la suivante se cale sur son entrée. Elle attend « lecture »
+// (changement de costume…) ou part tout de suite si la chanson est réglée sur « puis enchaîner ».
+function finChanson() {
+  const s = song(), n = suivante(s);
+  arme = null; topDebut = performance.now() + 900; topNom = borne(s, "sortie")?.name || "Fin du morceau";
+  stopAll();
+  if (!n) return;
+  attente = { id: n.id, auto: s.apres === "enchainer" };
+  select(n.id);
+}
 function playPause() {
+  if (attente?.auto) { attente.auto = false; return; } // son encore en chargement : on annule le départ automatique
   if (!audio.src) return toast("Importez d'abord un son.");
   if (pre || shuttle || !audio.paused) return stopAll();
-  if (now() >= duration() - 0.01) seek(0);
+  const de = entree(song());
+  if (now() >= duration() - 0.01) seek(de);
   const n = store.preroll ?? 5;
-  if (n > 0 && now() < 0.05) { // depuis le début : décompte d'abord, le son part à la fin (voir tick)
-    seek(0); pre = { fin: performance.now() + n * 1000, lance: false }; envoyerDirect(); tick(true); return;
+  if (n > 0 && Math.abs(now() - de) < 0.05) { // depuis le début (ou l'entrée) : décompte d'abord, le son part à la fin (voir tick)
+    attente = null; seek(de); pre = { de, fin: performance.now() + n * 1000, lance: false }; envoyerDirect(); tick(true); return;
   }
   demarrer();
 }
@@ -623,7 +678,7 @@ function addMarker() {
 }
 audio.onplay = audio.onpause = audio.onratechange = () => { tick(true); envoyerDirect(); };
 audio.onseeked = envoyerDirect;
-audio.onended = () => { audio.playbackRate = 1; tick(true); envoyerDirect(); };
+audio.onended = () => { audio.playbackRate = 1; if (arme && arme === project.current) finChanson(); tick(true); envoyerDirect(); };
 
 // ---------- Compte à rebours vers le prochain marqueur ----------
 // POUR DONNER LES TOPS : 5, 4, 3, 2, 1 en secondes avant chaque marqueur, puis « TOP » quand on passe dessus.
@@ -633,8 +688,9 @@ function countdown(t, playing) {
   let prev = null; for (const m of list) if (m.t <= t + 1e-6) prev = m;
   const box = $("cd");
   let state = "", num = "–", name = "Aucun marqueur à venir", rem = "";
-  if (pre) { state = "count"; num = String(Math.ceil(-t - 1e-6)); name = "Début du morceau"; rem = "dans " + framesToTC(secToFrame(-t, r), r); }
-  else if (performance.now() < topDebut) { state = "top"; num = "TOP"; name = "Début du morceau"; }
+  if (pre) { state = "count"; num = String(Math.ceil(pre.de - t - 1e-6)); name = "Début du morceau"; rem = "dans " + framesToTC(secToFrame(pre.de - t, r), r); }
+  else if (performance.now() < topDebut) { state = "top"; num = "TOP"; name = topNom; }
+  else if (attente) { num = "❚❚"; name = "Prochaine : " + song().name.replace(/\.[^.]+$/, ""); rem = attente.auto ? "chargement du son…" : "en pause"; }
   else if (playing && prev && t - prev.t < 0.9) { state = "top"; num = "TOP"; name = prev.name; }
   else if (next) {
     const left = next.t - t;
@@ -660,7 +716,11 @@ function tick(force) {
   if (pre) { // le son part un peu avant la fin du décompte pour compenser le retard Bluetooth
     const p = performance.now();
     if (!pre.lance && p >= pre.fin - (store.latency || 0)) { pre.lance = true; demarrer(); } // déjà calé sur 0 au lancement
-    if (pre && p >= pre.fin) { pre = null; topDebut = p + 900; }
+    if (pre && p >= pre.fin) { pre = null; topDebut = p + 900; topNom = "Début du morceau"; }
+  }
+  // on coupe sur la position du SON (pas celle entendue) : le Bluetooth finit de jouer ce qui précède la sortie
+  if (!audio.paused && !pre && !audio.seeking && voulu == null) {
+    if (audio.currentTime < sortie(song())) arme = project.current; else if (arme && arme === project.current) finChanson();
   }
   const s = song(), r = R(), t = heard(), f = secToFrame(t, r);
   const playing = !audio.paused || !!shuttle || !!pre;
@@ -680,7 +740,7 @@ function tick(force) {
     $("bPlay").setAttribute("aria-label", playing ? "Pause" : "Lecture");
     countdown(t, playing);
     draw(); highlightMark(force);
-  } else if (playing) countdown(t, playing);
+  } else if (playing || attente || topDebut) { countdown(t, playing); if (performance.now() >= topDebut) topDebut = 0; }
 }
 
 // Cliquer sur le timecode géant : on tape un TC et on y va.
@@ -772,7 +832,7 @@ function draw() {
     const x = Math.round(t2x(k.t)); if (x < -2 || x > W + 2) return;
     c.fillStyle = mk; c.fillRect(x, top, k.id === drag?.id ? 2 : 1, h);
     // pendant qu'on le déplace, l'étiquette montre le timecode où il va tomber
-    const label = k.id === drag?.id ? `${i + 1}  ${framesToTC(sf + secToFrame(k.t, r), r)}` : `${i + 1} ${k.name}`.slice(0, 28), tw = c.measureText(label).width + 8;
+    const label = k.id === drag?.id ? `${i + 1}  ${framesToTC(sf + secToFrame(k.t, r), r)}` : `${i + 1} ${k.role === "entree" ? "▶ " : k.role === "sortie" ? "■ " : ""}${k.name}`.slice(0, 28), tw = c.measureText(label).width + 8;
     flags.push({ id: k.id, x, x1: x + tw, y1: top + 16 });
     c.fillRect(x, top, tw, 16);
     c.fillStyle = css("--wave-bg"); c.fillText(label, x + 4, top + 12);
@@ -1162,7 +1222,7 @@ async function synchroniser() {
   if (!store.sync || syncEnCours || !navigator.onLine) return;
   // pas pendant qu'on déplace un marqueur ou qu'on tape : on réessaie un peu plus tard
   const ici = document.activeElement;
-  if (drag || !$("tcEdit").hidden || ici?.closest?.("#songs,#marks") || ici?.id === "projNom") return synchroPlusTard(3000);
+  if (drag || !$("tcEdit").hidden || ici?.matches?.("#songs input,#marks input") || ici?.id === "projNom") return synchroPlusTard(3000);
   syncEnCours = true;
   try {
     for (let essai = 0; essai < 5; essai++) {
@@ -1256,7 +1316,7 @@ $("proj").onchange = e => {
 $("projDel").onclick = e => { // confirmation explicite : un projet supprimé ne revient pas
   e.target.hidden = true;
   const p = project;
-  for (const s of p.songs) { media.delete(s.id); sons.effacer(s.id); }
+  for (const s of p.songs) { media.delete(s.id); recherches.delete(s.id); sons.effacer(s.id); }
   store.projects = store.projects.filter(x => x !== p);
   switchProject(store.projects[0].id);
   toast(`Projet « ${p.nom} » supprimé.`);
