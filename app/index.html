@@ -95,6 +95,10 @@ kbd{font-family:var(--f-tc);font-size:11px;border:1px solid var(--line);border-b
    on ne voit plus qu'elle : timecode + forme d'onde tout de suite, « ‹ Chansons » pour revenir. */
 body.vue-liste .main{display:none}
 body.vue-chanson #pnlListe,body.vue-chanson #pnlSuivi{display:none}
+#debut{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:10px;padding:32px max(24px,calc(50% - 13rem))}
+#debut h1{font-size:30px;margin-bottom:18px}
+#debut button{border-radius:99px;padding:16px;font-size:17px;font-weight:600}
+#debut p{margin:0 0 16px;color:var(--muted);text-align:center;line-height:1.4}
 #pnlSuivi label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 #pnlSuivi input{color:var(--fg);padding:9px 10px}
 #pnlSuivi .actions{display:flex;flex-wrap:wrap;gap:8px}
@@ -170,6 +174,13 @@ body.en-direct #cadence::after{content:" · ● direct";color:#e5484d;font-weigh
 </head>
 <body>
 
+<div id="debut" hidden>
+  <h1>Time Code</h1>
+  <button class="primary" id="dSuivre">Suivre un projet</button>
+  <p>Voir en direct le timecode et les tops de quelqu'un d'autre, avec son identifiant.</p>
+  <button id="dCreer">Créer mes timecodes</button>
+  <p>Importer mes sons et poser mes marqueurs.</p>
+</div>
 <header class="bar">
   <button class="retour" id="retour" aria-label="Revenir à la liste des chansons">‹ Chansons</button>
   <h1>Time Code</h1>
@@ -1247,7 +1258,15 @@ async function reglerAcces() {
   Object.assign(store.projects.find(x => x.id === p.id) || p, { code, prepa }); save(); renderSuivi(); // la synchro a pu remplacer p entre-temps
   return true;
 }
+const versApp = m => window.ReactNativeWebView?.postMessage(JSON.stringify(m));
+function suivreUnProjet() {
+  if (direct) arreterDirect();
+  if (window.ReactNativeWebView) { stopAll(); setTimeout(() => versApp({ type: "suivre" }), 400); } // le temps que « direct arrêté » parte
+  else location.href = PAGE_SUIVI.replace("#", "");
+}
+let prepaDite = "";
 function renderSuivi() {
+  if (prepaDite !== (project.prepa || "")) versApp({ type: "prepa", text: prepaDite = project.prepa || "" }); // l'app ouvre l'onglet Préparation
   document.body.classList.toggle("en-direct", direct);
   $("sDirect").textContent = direct ? "● En direct — arrêter" : "Lancer le direct";
   for (const [champ, v] of [["sCode", project.code], ["sPrepa", project.prepa]]) if (document.activeElement !== $(champ)) $(champ).value = v || "";
@@ -1407,6 +1426,7 @@ function renderProjects() {
   for (const p of store.projects) sel.add(new Option(p.nom || "Sans nom", p.id));
   sel.add(new Option("──────────", "", false, false)); sel.lastChild.disabled = true;
   sel.add(new Option("+ Nouveau projet", "__nouveau"));
+  sel.add(new Option("Suivre le projet de quelqu'un", "__suivre"));
   sel.add(new Option("Renommer ce projet", "__renommer"));
   sel.add(new Option("Supprimer ce projet", "__supprimer"));
   sel.value = project.id;
@@ -1428,7 +1448,8 @@ $("projNom").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
 $("projNom").onblur = e => { const v = e.target.value.trim(); if (v) { project.nom = v.slice(0, 80); save(); } e.target.hidden = true; renderProjects(); };
 $("proj").onchange = e => {
   const v = e.target.value; e.target.value = project.id; e.target.blur();
-  if (v === "__nouveau") {
+  if (v === "__suivre") suivreUnProjet();
+  else if (v === "__nouveau") {
     const p = { id: uid(), nom: `Projet ${store.projects.length + 1}`, fps: project.fps, current: null, songs: [] };
     store.projects.push(p); switchProject(p.id); editerNom();
   } else if (v === "__renommer") editerNom();
@@ -1510,6 +1531,10 @@ addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("drop").hid
 renderProjects(); renderSongs(); select(project.current); loadDemo(); vue("liste");
 if (direct) { pousserDirect(); reglerHorloge(); }
 synchroPlusTard(300); // rattrape ce qui a changé sur l'autre appareil pendant que celui-ci était fermé
+// PREMIÈRE OUVERTURE DE L'APP : suivre ou créer. Dès qu'il y a un morceau à soi, la question ne se pose plus.
+$("debut").hidden = !window.ReactNativeWebView || store.choisi || store.projects.some(p => p.songs.some(s => !s.demo));
+$("dCreer").onclick = () => { store.choisi = true; save(); $("debut").hidden = true; };
+$("dSuivre").onclick = suivreUnProjet;
 $("retour").onclick = () => vue("liste");
 // UNE ERREUR NE DOIT JAMAIS FIGER L'ÉCRAN : la boucle repart à chaque image même si un calcul a échoué,
 // et l'erreur s'affiche pour qu'on puisse la signaler.

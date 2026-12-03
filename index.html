@@ -39,7 +39,7 @@ h1{margin:0;font-size:26px}
 #accueil p{margin:0;color:var(--muted);line-height:1.45}
 #accueil label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:14px}
 #accueil input{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:20px;color:var(--fg);width:100%}
-#accueil button{background:var(--accent);color:#14181d;border:0;border-radius:99px;padding:15px;font-weight:700}
+#accueil button:not(.lien){background:var(--accent);color:#14181d;border:0;border-radius:99px;padding:15px;font-weight:700}
 #erreur{color:#ff7a70!important;min-height:1.4em}
 /* Suivi */
 #suivi{flex:1;min-height:0;display:flex;flex-direction:column}
@@ -100,6 +100,7 @@ nav>.on{color:var(--accent);box-shadow:inset 0 2px var(--accent)}
   <label>Identifiant<input id="code" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" required></label>
   <button>Suivre</button>
   <p id="erreur" role="alert"></p>
+  <button type="button" class="lien" id="outil" hidden>Créer mes propres timecodes</button>
 </form>
 <main id="suivi" hidden>
   <section class="ecran">
@@ -131,6 +132,10 @@ async function demander(chemin, corps) {
   return res.json();
 }
 
+// DANS L'APP IPHONE : les onglets sont ceux de l'app, qui garde la page de préparation ouverte à côté.
+const APP = window.ReactNativeWebView;
+let prepaDite = null;
+function direPrepa(url) { if (APP && prepaDite !== url) APP.postMessage(JSON.stringify({ type: "prepa", text: prepaDite = url })); }
 let id = "", code = "", rapport = null, direct = null, directMaj = 0, dernierContact = 0;
 
 // ---------- Horloge commune ----------
@@ -149,7 +154,7 @@ async function reglerHorloge() {
 async function chargerAcces() { // l'identifiant donne le projet et le lien de préparation
   if (!code) return;
   const a = await demander("rpc/time_code_rejoindre", { p_code: code });
-  if (a) { id = a.id; const ok = /^https:\/\//.test(a.prepa); if (ok) $("oPrepa").href = a.prepa; else $("oPrepa").removeAttribute("href"); }
+  if (a) { id = a.id; const ok = /^https:\/\//.test(a.prepa); direPrepa(ok ? a.prepa : ""); if (ok) $("oPrepa").href = a.prepa; else $("oPrepa").removeAttribute("href"); }
   return a;
 }
 async function chargerRapport() { // ne redemande que ce qui a changé
@@ -281,7 +286,7 @@ async function suivre(saisie) {
   if (ancien) id = ancien; else { code = enCode(saisie); if (!(await chargerAcces())) throw new Error("inconnu"); }
   if (!(await chargerRapport())) throw new Error("inconnu");
   if (code) { memoire.garder(code); history.replaceState(null, "", "?p=" + code); }
-  $("accueil").hidden = true; $("suivi").hidden = false; $("onglets").hidden = !code;
+  $("accueil").hidden = true; $("suivi").hidden = false; $("onglets").hidden = !code || !!APP;
   await Promise.all([lireDirect(), reglerHorloge()]);
   (function boucle() { try { dessiner(); } finally { requestAnimationFrame(boucle); } })();
   garderAllume();
@@ -306,9 +311,10 @@ $("accueil").onsubmit = async e => {
   try { await suivre($("code").value); }
   catch (x) { mettre($("erreur"), x.message === "inconnu" ? "Identifiant inconnu : vérifiez-le auprès de la personne qui vous l'a donné." : "Pas de connexion internet : réessayez."); }
 };
-$("changer").onclick = () => { memoire.garder(""); location.href = location.pathname; };
+$("changer").onclick = () => { direPrepa(""); memoire.garder(""); location.href = location.pathname; };
 $("oPrepa").onclick = e => { if (!$("oPrepa").getAttribute("href")) { e.preventDefault(); alert("Le lien de préparation des comédiens n'a pas encore été ajouté."); } };
-if (navigator.standalone || matchMedia("(display-mode:standalone)").matches) $("astuce").hidden = true;
+$("outil").hidden = !APP; $("outil").onclick = () => APP.postMessage(JSON.stringify({ type: "outil" }));
+if (APP || navigator.standalone || matchMedia("(display-mode:standalone)").matches) $("astuce").hidden = true;
 
 (async () => {
   const q = new URLSearchParams(location.search), depart = q.get("p") || (VIEUX ? "" : memoire.lire());
