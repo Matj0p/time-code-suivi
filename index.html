@@ -287,7 +287,7 @@ async function suivre(saisie) {
   if (!(await chargerRapport())) throw new Error("inconnu");
   if (code) { memoire.garder(code); history.replaceState(null, "", "?p=" + code); }
   $("accueil").hidden = true; $("suivi").hidden = false; $("onglets").hidden = !code || !!APP;
-  await Promise.all([lireDirect(), reglerHorloge()]);
+  await Promise.all([lireDirect(), Promise.race([reglerHorloge(), new Promise(r => setTimeout(r, 1500))])]); // réseau lent : on affiche d'abord, l'horloge se cale ensuite
   (function boucle() { try { dessiner(); } finally { requestAnimationFrame(boucle); } })();
   garderAllume();
   // FILET : même si le temps réel est coupé (réseau d'entreprise, veille du téléphone), on relit toutes les 5 s.

@@ -1260,8 +1260,8 @@ async function reglerAcces() {
 }
 const versApp = m => window.ReactNativeWebView?.postMessage(JSON.stringify(m));
 function suivreUnProjet() {
-  if (direct) arreterDirect();
-  if (window.ReactNativeWebView) { stopAll(); setTimeout(() => versApp({ type: "suivre" }), 400); } // le temps que « direct arrêté » parte
+  if (direct) return toast("Vous êtes en direct : arrêtez-le d'abord pour suivre quelqu'un d'autre."); // jamais par erreur en plein show
+  if (window.ReactNativeWebView) versApp({ type: "suivre" });
   else location.href = PAGE_SUIVI.replace("#", "");
 }
 let prepaDite = "";
@@ -1426,9 +1426,9 @@ function renderProjects() {
   for (const p of store.projects) sel.add(new Option(p.nom || "Sans nom", p.id));
   sel.add(new Option("──────────", "", false, false)); sel.lastChild.disabled = true;
   sel.add(new Option("+ Nouveau projet", "__nouveau"));
-  sel.add(new Option("Suivre le projet de quelqu'un", "__suivre"));
   sel.add(new Option("Renommer ce projet", "__renommer"));
   sel.add(new Option("Supprimer ce projet", "__supprimer"));
+  sel.add(new Option("Suivre le projet de quelqu'un", "__suivre"));
   sel.value = project.id;
   renderSuivi();
 }
