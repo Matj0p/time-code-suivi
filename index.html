@@ -4,131 +4,174 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
+<meta name="theme-color" content="#0d1014">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Suivi show">
+<link rel="apple-touch-icon" href="icone.png">
+<link rel="icon" href="icone.png">
+<script>
+// iPhone : sans manifeste, l'icône de l'écran d'accueil garde l'adresse avec l'identifiant du projet. Android en a besoin pour installer.
+if (!/iPhone|iPad|Macintosh/.test(navigator.userAgent)) document.head.append(Object.assign(document.createElement("link"), { rel: "manifest", href: "manifest.json" }));
+</script>
 <title>Time Code — suivi</title>
 <style>
-/* PAGE DE SUIVI PUBLIQUE : affiche, en lecture seule, les marqueurs que Mathieu publie depuis l'app Time Code.
-   Le rapport est désigné par l'adresse (…/#identifiant) ; la page se met à jour toute seule. */
+/* L'APP DES ASSISTANTS (demande de Mathieu pour un show) : on entre l'identifiant du projet, puis deux onglets. « Timecode »
+   montre en lecture seule ce que Mathieu a sur son téléphone ; « Préparation » ouvre le lien ProdPilot des comédiens.
+   Toujours sombre : elle sert en coulisses. */
 :root{
-  --bg:#eef0f2; --panel:#fff; --line:#d5d9de; --fg:#1b2026; --muted:#5d6670; --accent:#c26a00; --mark:#0f7c82;
-  --tc-bg:#0d1014; --tc-fg:#ffb23e;
+  --bg:#0d1014; --panel:#161b21; --line:#262e37; --fg:#e8ecf0; --muted:#93a0ad; --accent:#ffb23e; --top:#e5322d;
   --f-ui:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
-  --f-tc:"SF Mono",ui-monospace,Menlo,Consolas,monospace;
+  --f-tc:"SF Mono",ui-monospace,Menlo,Consolas,monospace; color-scheme:dark;
 }
-@media (prefers-color-scheme:dark){:root{--bg:#101418;--panel:#181d23;--line:#2a323b;--fg:#e4e8ec;--muted:#93a0ad;--accent:#f0a030;--mark:#3fc1c8;color-scheme:dark}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--f-ui);font-size:15px;
-  padding:calc(16px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) 32px max(16px,env(safe-area-inset-left,0px))}
-.wrap{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
-header{background:var(--tc-bg);color:var(--tc-fg);border-radius:12px;padding:16px}
-header .app{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#8a96a3}
-h1{margin:4px 0 6px;font-size:22px;color:#fff;text-wrap:balance}
-.maj{font-family:var(--f-tc);font-size:13px;color:#9aa6b2}
-.maj b{color:var(--tc-fg);font-weight:600}
-.song{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;min-width:0}
-.song h2{margin:0;font-size:17px}
-.meta{font-family:var(--f-tc);font-size:13px;color:var(--muted);margin:4px 0 8px}
-.tablewrap{overflow-x:auto}
-table{width:100%;border-collapse:collapse}
-th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:6px;border-bottom:1px solid var(--line)}
-td{padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
-td.n{color:var(--muted);font-family:var(--f-tc);width:2.5em}
-td.tc{font-family:var(--f-tc);font-weight:600;white-space:nowrap;color:var(--accent);font-variant-numeric:tabular-nums}
-td.note{color:var(--muted)}
-.vide,.msg{color:var(--muted);padding:12px 4px}
-.nouveau td{animation:flash 2.5s ease-out}
-@keyframes flash{from{background:color-mix(in srgb,var(--mark) 30%,transparent)}to{background:transparent}}
-@media (prefers-reduced-motion:reduce){.nouveau td{animation:none}}
-/* MODE INVITÉ : le timecode en direct de Mathieu, en très grand */
-.direct{background:var(--tc-bg);color:var(--tc-fg);border-radius:12px;padding:14px 16px 18px;text-align:center}
-.direct .etiq{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#e5484d;font-weight:700}
-.direct .etiq.pause{color:#8a96a3}
-.direct .tc{font-family:var(--f-tc);font-variant-numeric:tabular-nums;font-weight:700;font-size:clamp(40px,15vw,140px);line-height:1.05;margin:6px 0}
-.direct .morceau{color:#fff;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.direct .cd{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:10px;color:#9aa6b2;min-height:56px}
-.direct .cd b{font-family:var(--f-tc);font-size:44px;min-width:1.6em;color:#9aa6b2}
-.direct .cd.count b{color:#ffb23e}
-.direct .cd.top b{color:#fff;background:#e5484d;border-radius:8px;padding:0 10px}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-ui);font-size:16px;display:flex;flex-direction:column;height:100dvh;overflow:hidden;
+  padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)}
+button,input,a{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* Accueil */
+#accueil{margin:auto;width:min(100%,26rem);padding:24px;display:flex;flex-direction:column;gap:14px}
+#accueil img{width:72px;border-radius:16px}
+h1{margin:0;font-size:26px}
+#accueil p{margin:0;color:var(--muted);line-height:1.45}
+#accueil label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:14px}
+#accueil input{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:20px;color:var(--fg);width:100%}
+#accueil button{background:var(--accent);color:#14181d;border:0;border-radius:99px;padding:15px;font-weight:700}
+#erreur{color:#ff7a70!important;min-height:1.4em}
+/* Suivi */
+#suivi{flex:1;min-height:0;display:flex;flex-direction:column}
+.ecran{padding:10px 16px 12px;text-align:center;border-bottom:1px solid var(--line)}
+.haut{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:13px;color:var(--muted)}
+.haut span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#etat{flex:none;font-weight:700}
+#etat.joue{color:#ff5a54}
+#etat.perdu{color:#14181d;background:var(--accent);border-radius:99px;padding:2px 10px}
+#tc{font-family:var(--f-tc);font-variant-numeric:tabular-nums;font-weight:700;font-size:min(13.4vw,120px);line-height:1.1;color:var(--accent);white-space:nowrap;margin-top:4px}
+#morceau{font-size:18px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#cd{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:8px;min-height:68px;border-radius:12px;padding:6px 14px;background:var(--panel)}
+#cd b{font-family:var(--f-tc);font-variant-numeric:tabular-nums;font-size:26px;color:var(--muted)}
+#cd span{font-size:18px;text-align:left;min-width:0;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#cd.count b{font-size:52px;line-height:1;color:var(--accent)}
+#cd.top{background:var(--top)}
+#cd.top b{font-size:44px;line-height:1.1;color:#fff}
+#liste{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:10px 12px 24px;position:relative}
+details{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:8px}
+details.ici{border-color:var(--accent)}
+summary{padding:13px 14px;font-weight:600;cursor:pointer;display:flex;gap:10px;align-items:baseline;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary .nom{flex:1;min-width:0;overflow-wrap:anywhere}
+summary small{color:var(--muted);font-weight:400;flex:none}
+.ici summary small{color:var(--accent)}
+ol{list-style:none;margin:0;padding:0}
+li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px;padding:10px 14px;border-top:1px solid var(--line);align-items:baseline}
+li .t{font-family:var(--f-tc);font-size:14px;color:var(--accent);font-variant-numeric:tabular-nums}
+li .n{overflow-wrap:anywhere}
+li .r{font-family:var(--f-tc);font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+li .note{grid-column:2/-1;color:var(--muted);font-size:14px;overflow-wrap:anywhere}
+li.passe{opacity:.4}
+li.suivant{background:#2a2213}
+li.suivant .n{font-weight:700}
+li.nouveau{animation:flash 2.5s ease-out}
+@keyframes flash{from{background:#0f7c82}}
+@media (prefers-reduced-motion:reduce){li.nouveau{animation:none}}
+.msg{color:var(--muted);padding:12px 4px;line-height:1.45;font-size:14px}
+.lien{background:none;border:0;padding:8px 0;text-decoration:underline;color:var(--muted)}
+/* Onglets */
+nav{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);background:var(--panel);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav>*{background:none;border:0;padding:15px 8px;text-align:center;text-decoration:none;font-weight:600;color:var(--muted)}
+nav>.on{color:var(--accent);box-shadow:inset 0 2px var(--accent)}
+/* Téléphone couché : le timecode à gauche, les tops à droite */
+@media (orientation:landscape) and (max-height:560px){
+  #suivi{flex-direction:row}
+  .ecran{flex:0 0 56%;border:0;border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:center}
+  #tc{font-size:7.6vw}
+  nav>*{padding:8px}
+}
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div class="app">Time Code · suivi des marqueurs</div>
-    <h1 id="titre">Chargement…</h1>
-    <div class="maj" id="maj"></div>
-  </header>
-  <section class="direct" id="direct" hidden aria-live="off">
-    <div class="etiq" id="dEtiq">● En direct</div>
-    <div class="tc" id="dTc">--:--:--:--</div>
-    <div class="morceau" id="dMorceau"></div>
-    <div class="cd" id="dCd"><b id="dNum">–</b><span id="dNom"></span></div>
+<form id="accueil" hidden>
+  <img src="icone.png" alt="">
+  <h1>Suivre un projet</h1>
+  <p>Entrez l'identifiant du projet pour voir le timecode et les tops en direct.</p>
+  <label>Identifiant<input id="code" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" required></label>
+  <button>Suivre</button>
+  <p id="erreur" role="alert"></p>
+</form>
+<main id="suivi" hidden>
+  <section class="ecran">
+    <div class="haut"><span id="titre"></span><span id="etat"></span></div>
+    <div id="tc">--:--:--:--</div>
+    <div id="morceau">&nbsp;</div>
+    <div id="cd"><b id="num"></b><span id="nom">Connexion…</span></div>
   </section>
-  <div id="contenu"></div>
-</div>
+  <div id="liste"><div id="contenu"></div>
+    <div class="msg" id="astuce">Pour l'avoir comme une application : sur iPhone, bouton Partager puis « Sur l'écran d'accueil » ; sur Android, menu ⋮ puis « Ajouter à l'écran d'accueil ».</div>
+    <button class="lien" id="changer">Suivre un autre projet</button>
+  </div>
+</main>
+<nav id="onglets" hidden><button class="on" id="oTc">Timecode</button><a id="oPrepa" target="_blank" rel="noopener">Préparation</a></nav>
 <script>
 "use strict";
-// Lecture seule : cette clé publique ne permet que de LIRE les rapports (l'écriture exige la clé secrète de l'app).
-const API = "https://nununnxrldxpwrfnllgc.supabase.co/rest/v1/time_code_rapports";
+// Lecture seule : cette clé publique ne permet que de LIRE (l'écriture exige la clé secrète de l'app de Mathieu).
+const BASE = "https://nununnxrldxpwrfnllgc.supabase.co";
 const CLE_PUBLIQUE = "sb_publishable_LXYAN8wmpB_cqr0HObuoKQ_xsa9PvUT";
-const id = (location.hash.slice(1) || new URLSearchParams(location.search).get("r") || "").trim();
 const $ = s => document.getElementById(s);
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
-let dernier = null, vus = new Set(), majLe = null;
+const mettre = (e, txt) => { if (e.textContent !== txt) e.textContent = txt; };
+const memoire = { lire() { try { return localStorage.getItem("suivi-code") || ""; } catch (e) { return ""; } }, garder(c) { try { localStorage.setItem("suivi-code", c); } catch (e) {} } };
+const enCode = t => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+async function demander(chemin, corps) {
+  const res = await fetch(BASE + "/rest/v1/" + chemin, { method: corps ? "POST" : "GET", cache: "no-store", signal: AbortSignal.timeout(6000),
+    headers: { apikey: CLE_PUBLIQUE, ...(corps && { "Content-Type": "application/json" }) }, body: corps && JSON.stringify(corps) });
+  if (!res.ok) throw new Error(res.status);
+  return res.json();
+}
 
-function depuis(d) {
-  const s = Math.max(0, Math.round((Date.now() - d) / 1000));
-  if (s < 60) return "à l'instant";
-  if (s < 3600) return `il y a ${Math.floor(s / 60)} min`;
-  return d.toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
+let id = "", code = "", rapport = null, direct = null, directMaj = 0, dernierContact = 0;
+
+// ---------- Horloge commune ----------
+// Le téléphone de Mathieu et ceux des assistants se calent tous sur l'heure du serveur ; on garde la mesure la plus rapide.
+let ecart = 0;
+const heure = () => Date.now() + ecart;
+async function reglerHorloge() {
+  let mieux = Infinity;
+  for (let i = 0; i < 5; i++) try {
+    const d = performance.now(), h = await demander("rpc/time_code_heure", {}), aller = performance.now() - d;
+    if (aller < mieux) { mieux = aller; ecart = h + aller / 2 - Date.now(); }
+  } catch (e) { return; }
 }
-function afficher(r) {
-  const d = r.donnees || {};
-  $("titre").textContent = r.titre || "Rapport Time Code";
-  document.title = (r.titre || "Rapport") + " — Time Code";
-  majLe = new Date(r.mis_a_jour);
-  const c = $("contenu"); c.textContent = "";
-  const premiere = !dernier;
-  for (const s of (Array.isArray(d.morceaux) ? d.morceaux : [])) {
-    const box = el("section", "song");
-    box.append(el("h2", null, s.nom || "Morceau"));
-    box.append(el("div", "meta", `début ${s.debut || "—"} · ${d.cadence || ""} i/s · ${(s.marqueurs || []).length} marqueur(s)`));
-    const m = Array.isArray(s.marqueurs) ? s.marqueurs : [];
-    if (!m.length) { box.append(el("div", "vide", "Aucun marqueur pour l'instant.")); c.append(box); continue; }
-    const wrap = el("div", "tablewrap"), t = el("table");
-    const head = el("tr"); for (const h of ["#", "Timecode", "Nom / événement", "Note"]) head.append(el("th", null, h));
-    t.append(el("thead")); t.tHead.append(head);
-    const tb = el("tbody");
-    m.forEach((k, i) => {
-      const cle = `${s.nom}|${k.tc}|${k.nom}`;
-      const tr = el("tr", !premiere && !vus.has(cle) ? "nouveau" : null);
-      vus.add(cle);
-      tr.append(el("td", "n", String(i + 1)), el("td", "tc", k.tc || ""), el("td", null, k.nom || ""), el("td", "note", k.note || ""));
-      tb.append(tr);
-    });
-    t.append(tb); wrap.append(t); box.append(wrap); c.append(box);
-  }
-  if (!c.children.length) c.append(el("div", "msg", "Ce rapport ne contient encore aucun morceau."));
+
+// ---------- Lecture du projet ----------
+async function chargerAcces() { // l'identifiant donne le projet et le lien de préparation
+  if (!code) return;
+  const a = await demander("rpc/time_code_rejoindre", { p_code: code });
+  if (a) { id = a.id; const ok = /^https:\/\//.test(a.prepa); if (ok) $("oPrepa").href = a.prepa; else $("oPrepa").removeAttribute("href"); }
+  return a;
 }
-async function charger() {
-  if (!/^[a-z0-9]{12,40}$/.test(id)) { $("titre").textContent = "Lien incomplet"; $("contenu").append(el("div", "msg", "Ce lien de suivi n'est pas complet. Demandez à nouveau le lien à la personne qui vous l'a envoyé.")); return false; }
+async function chargerRapport() { // ne redemande que ce qui a changé
+  const depuis = rapport ? "&mis_a_jour=gt." + encodeURIComponent(rapport.mis_a_jour) : "";
+  const [r] = await demander(`time_code_rapports?id=eq.${id}&select=titre,donnees,mis_a_jour${depuis}`);
+  if (r) { rapport = r; mettre($("titre"), r.titre || "Projet"); document.title = (r.titre || "Suivi") + " — Time Code"; dessinerListe(); }
+  return !!rapport;
+}
+function recevoirDirect(row) {
+  const maj = Date.parse(row?.maj);
+  if (!row?.etat || maj < directMaj) return; // réponse en retard sur le temps réel
+  const avant = direct; direct = row.etat; directMaj = maj; direct.recu = row.maj;
+  if (avant?.i !== direct.i || JSON.stringify(avant?.marqueurs) !== JSON.stringify(direct.marqueurs) || avant?.on !== direct.on) dessinerListe();
+}
+async function lireDirect() {
   try {
-    const res = await fetch(`${API}?id=eq.${id}&select=titre,donnees,mis_a_jour`, { headers: { apikey: CLE_PUBLIQUE }, cache: "no-store" });
-    if (!res.ok) throw new Error(res.status);
-    const [r] = await res.json();
-    if (!r) { $("titre").textContent = "Rapport introuvable"; $("contenu").textContent = ""; $("contenu").append(el("div", "msg", "Rien n'a encore été publié à ce lien, ou il a été retiré.")); return true; }
-    if (r.mis_a_jour !== dernier) { afficher(r); dernier = r.mis_a_jour; }
-  } catch (e) {
-    if (!dernier) $("titre").textContent = "Connexion impossible";
-    $("maj").textContent = "Pas de connexion : nouvelle tentative dans quelques secondes…";
-    return true;
-  }
-  return true;
+    const [row] = await demander(`time_code_direct?id=eq.${id}&select=etat,maj${direct ? "&maj=gt." + encodeURIComponent(direct.recu) : ""}`);
+    dernierContact = performance.now(); recevoirDirect(row);
+  } catch (e) {}
 }
-function horloge() { if (majLe) $("maj").innerHTML = ""; if (majLe) { $("maj").append("Mis à jour ", el("b", null, depuis(majLe)), " · actualisation automatique"); } }
-// ---------- Direct ----------
-// L'app n'envoie sa position qu'à chaque lecture/pause/saut : ici on fait avancer le TC à partir de ce point.
-// shortcut: on suppose les horloges du téléphone et de l'invité à l'heure (réglage automatique), écart de quelques
-// centièmes ; si un jour les invités voient un décalage, estimer l'écart d'horloge avec l'heure du serveur.
+
+// ---------- Timecode ----------
 const pad = n => String(n).padStart(2, "0");
 function framesToTC(f, r) { // même calcul SMPTE que l'app (drop frame compris)
   const n = Math.round(r.num / r.den), d = Math.round(n / 15);
@@ -140,47 +183,139 @@ function framesToTC(f, r) { // même calcul SMPTE que l'app (drop frame compris)
   return `${pad(h)}:${pad(m)}:${pad(sec)}${r.df ? ";" : ":"}${pad(ff)}`;
 }
 console.assert(framesToTC(1800, { num: 30000, den: 1001, df: true }) === "00:01:00;02", "drop frame");
-let direct = null, directMaj = 0;
-function recevoirDirect(row) { if (row?.etat) { direct = row.etat; directMaj = Date.parse(row.maj) || Date.now(); } }
-function dessinerDirect() {
-  const box = $("direct"), e = direct;
-  const vivant = e && e.on && Date.now() - Math.max(directMaj, e.a) < 30000; // plus de nouvelles depuis 30 s : direct coupé
-  box.hidden = !vivant;
-  if (vivant) {
-    let t = e.t + (e.v ? (Date.now() - e.a) / 1000 * e.v : 0);
-    t = Math.max(-120, e.dur ? Math.min(e.dur, t) : t); // négatif = pré-roll avant le début du morceau
-    const r = e.r, joue = !!e.v && (!e.dur || t < e.dur);
-    $("dTc").textContent = framesToTC(e.sf + Math.floor(t * r.num / r.den + 1e-6), r);
-    $("dMorceau").textContent = e.morceau || "";
-    $("dEtiq").textContent = joue ? "● En direct" : "En direct · à l'arrêt"; $("dEtiq").className = "etiq" + (joue ? "" : " pause");
-    const m = e.marqueurs || [], next = m.find(k => k.t > t + 1e-6); let prev = null; for (const k of m) if (k.t <= t + 1e-6) prev = k;
-    let etat = "", num = "–", nom = next ? next.nom : "Aucun marqueur à venir";
-    if (t < 0) { etat = "count"; num = String(Math.ceil(-t - 1e-6)); nom = "Début du morceau"; }
-    else if (joue && t < 0.9 && !(prev && prev.t > 0)) { etat = "top"; num = "TOP"; nom = prev ? prev.nom : "Début du morceau"; }
-    else if (joue && prev && t - prev.t < 0.9) { etat = "top"; num = "TOP"; nom = prev.nom; }
-    else if (next && next.t - t <= 5) { etat = "count"; num = String(Math.ceil(next.t - t - 1e-6)); }
-    $("dCd").className = "cd" + (etat ? " " + etat : ""); $("dNum").textContent = num; $("dNom").textContent = nom;
-  }
-  requestAnimationFrame(dessinerDirect);
+// L'app n'envoie sa position qu'aux changements (+ toutes les 10 s) : ici on la fait avancer, sans jamais dépasser la sortie.
+function position(e, maintenant) {
+  const t = e.t + (e.v ? (maintenant - e.a) / 1000 * e.v : 0);
+  const max = e.v > 0 && e.fin && e.t <= e.fin ? e.fin : e.dur || Infinity;
+  return Math.max(-120, Math.min(max, t));
 }
-async function brancherDirect() {
-  const API_DIRECT = API.replace("time_code_rapports", "time_code_direct");
-  const lireDirect = () => fetch(`${API_DIRECT}?id=eq.${id}&select=etat,maj`, { headers: { apikey: CLE_PUBLIQUE }, cache: "no-store" })
-    .then(r => r.ok ? r.json() : []).then(([row]) => recevoirDirect(row)).catch(() => {});
-  await lireDirect();
-  dessinerDirect();
-  try {
-    const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm");
-    createClient(API.split("/rest/")[0], CLE_PUBLIQUE).channel("direct-" + id)
-      .on("postgres_changes", { event: "*", schema: "public", table: "time_code_direct", filter: `id=eq.${id}` }, p => recevoirDirect(p.new))
-      .subscribe(st => { if (st === "SUBSCRIBED") lireDirect(); });
-  } catch (e) {}
-  setInterval(lireDirect, 5000); // filet si le temps réel est coupé (réseau d'entreprise, veille du téléphone)
+console.assert(position({ t: 8, v: 1, a: 0, fin: 10, dur: 60 }, 5000) === 10 && position({ t: 8, v: 0, a: 0, dur: 60 }, 5000) === 8, "position");
+// FIN DE CHANSON SANS ATTENDRE LE RÉSEAU : l'app a donné la chanson suivante à l'avance ; on passe dessus à l'image près
+// (départ immédiat ou attente de « lecture »), et le prochain message de Mathieu confirme ou corrige.
+function apresSortie(e) {
+  const fin = e.fin ?? e.dur;
+  if (e.v !== 1 || !fin || e.t >= fin) return null;
+  const a = e.a + (fin - e.t) * 1000, s = e.suite;
+  return heure() < a ? null : { ...e, ...(s && { ...s, attente: s.auto ? "" : "pause" }), suite: null, preroll: false, t: s ? s.de : fin, a, v: s?.auto ? 1 : 0 };
+}
+const duree = s => `${Math.floor(s / 60)}:${pad(Math.floor(s % 60))}`;
+const nomPropre = e => e.morceau || "—";
+let topFin = 0, topNom = "", lignes = [], doigt = 0, suiviI = null;
+$("liste").addEventListener("touchmove", () => { doigt = performance.now(); }, { passive: true });
+$("liste").addEventListener("wheel", () => { doigt = performance.now(); }, { passive: true });
+
+const enCours = () => direct?.on && heure() - directMaj < 30 * 60000; // rien depuis une demi-heure : le direct est fini
+function dessiner() {
+  const apres = enCours() && apresSortie(direct);
+  if (apres) {
+    topNom = direct.marqueurs.find(m => m.t === direct.fin)?.nom || "Fin du morceau"; topFin = performance.now() + 900 - (heure() - apres.a);
+    direct = apres; dessinerListe();
+  }
+  const e = direct, cd = $("cd"), etat = $("etat"), horsLigne = performance.now() - dernierContact > 15000;
+  if (!enCours()) {
+    etat.className = horsLigne ? "perdu" : ""; mettre(etat, horsLigne ? "Pas de connexion" : "Pas de direct");
+    mettre($("tc"), "--:--:--:--"); mettre($("morceau"), " "); cd.className = ""; mettre($("num"), ""); mettre($("nom"), "Le direct n'a pas encore commencé.");
+    return;
+  }
+  const r = e.r, t = position(e, heure()), de = e.de || 0, joue = !!e.v && !(e.v > 0 && t >= (e.fin && e.t <= e.fin ? e.fin : e.dur || Infinity));
+  mettre($("tc"), framesToTC(e.sf + Math.floor(t * r.num / r.den + 1e-6), r));
+  mettre($("morceau"), nomPropre(e));
+  const silence = Math.round((heure() - directMaj) / 1000); // l'app donne signe de vie toutes les 10 s
+  if (horsLigne) { etat.className = "perdu"; mettre(etat, "Pas de connexion"); }
+  else if (silence > 25) { etat.className = "perdu"; mettre(etat, `Sans nouvelles depuis ${duree(silence)}`); }
+  else { etat.className = joue ? "joue" : ""; mettre(etat, joue ? "● En direct" : "● À l'arrêt"); }
+
+  const m = e.marqueurs || [], k = m.findIndex(x => x.t > t + 1e-6), next = m[k], prev = k < 0 ? m[m.length - 1] : m[k - 1];
+  let cls = "", num = "–", nom = "Plus de top dans cette chanson";
+  if (joue && e.v === 1 && t < de && e.t < de && de - t <= 60 && e.preroll) { cls = "count"; num = String(Math.ceil(de - t - 1e-6)); nom = "Début du morceau"; }
+  else if (performance.now() < topFin) { cls = "top"; num = "TOP"; nom = topNom; }
+  else if (e.attente) { num = "❚❚"; nom = "Prochaine : " + nomPropre(e); }
+  else if (joue && e.v > 0 && t >= de && t - de < 0.9) { cls = "top"; num = "TOP"; nom = "Début du morceau"; }
+  else if (joue && prev && t - prev.t < 0.9) { cls = "top"; num = "TOP"; nom = prev.nom; }
+  else if (next) { const reste = next.t - t; nom = next.nom; if (reste <= 5) { cls = "count"; num = String(Math.ceil(reste - 1e-6)); } else num = duree(Math.ceil(reste)); }
+  cd.className = cls; mettre($("num"), num); mettre($("nom"), nom);
+
+  lignes.forEach((li, i) => {
+    const cl = i === k ? "suivant" : m[i].t <= t + 1e-6 ? "passe" : "";
+    if (li.dataset.etat !== cl) { li.dataset.etat = cl; li.classList.toggle("suivant", cl === "suivant"); li.classList.toggle("passe", cl === "passe"); }
+    mettre(li.reste, cl === "passe" ? "" : duree(Math.ceil(m[i].t - t)));
+  });
+  // la liste suit le prochain top, sauf si on vient de la faire défiler soi-même
+  const cible = `${e.i}/${k}`;
+  if (cible !== suiviI && performance.now() - doigt > 8000) {
+    suiviI = cible; const li = lignes[Math.max(0, k < 0 ? lignes.length - 1 : k)], b = $("liste");
+    if (li) b.scrollTo({ top: li.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop - b.clientHeight / 3, behavior: "smooth" });
+  }
 }
 
+// ---------- Chansons et tops ----------
+let vus = null; const ouverts = new Set();
+function dessinerListe() {
+  if (!rapport) return;
+  const c = $("contenu"), vivant = enCours(), premiere = !vus; vus ||= new Set();
+  c.textContent = ""; lignes = []; suiviI = null;
+  const morceaux = Array.isArray(rapport.donnees?.morceaux) ? rapport.donnees.morceaux : [];
+  // une ancienne version de l'app n'envoie pas le rang de la chanson : on la retrouve par son nom
+  const ici = vivant ? (direct.i ?? morceaux.findIndex(s => s.nom === direct.morceau)) : -1;
+  morceaux.forEach((s, i) => {
+    const d = el("details", i === ici ? "ici" : ""), su = el("summary"), ol = el("ol"), pub = s.marqueurs || [];
+    d.open = i === ici || ouverts.has(i);
+    const m = i === ici ? (direct.marqueurs || []).map((x, j) => ({ tc: framesToTC(direct.sf + Math.floor(x.t * direct.r.num / direct.r.den + 1e-6), direct.r), nom: x.nom, note: pub[j]?.nom === x.nom ? pub[j].note : "" })) : pub;
+    su.append(el("span", "nom", s.nom || "Chanson"), el("small", null, i === ici ? "en cours" : `${pub.length} top${pub.length > 1 ? "s" : ""}`));
+    su.onclick = () => setTimeout(() => { d.open ? ouverts.add(i) : ouverts.delete(i); });
+    for (const k of m) {
+      const cle = `${s.nom}|${k.tc}|${k.nom}`, li = el("li", !premiere && !vus.has(cle) ? "nouveau" : ""); vus.add(cle);
+      li.reste = el("span", "r"); li.append(el("span", "t", k.tc), el("span", "n", k.nom), li.reste);
+      if (k.note) li.append(el("span", "note", k.note));
+      ol.append(li); if (i === ici) lignes.push(li);
+    }
+    d.append(su, ol); c.append(d);
+  });
+  if (!morceaux.length) c.append(el("div", "msg", "Ce projet ne contient encore aucune chanson."));
+}
+
+// ---------- Démarrage ----------
+const VIEUX = [location.hash.slice(1), new URLSearchParams(location.search).get("r") || ""].find(x => /^[a-z0-9]{12,40}$/.test(x)) || ""; // anciens liens …/#xxxx
+async function suivre(saisie) {
+  const ancien = saisie ? "" : VIEUX;
+  if (ancien) id = ancien; else { code = enCode(saisie); if (!(await chargerAcces())) throw new Error("inconnu"); }
+  if (!(await chargerRapport())) throw new Error("inconnu");
+  if (code) { memoire.garder(code); history.replaceState(null, "", "?p=" + code); }
+  $("accueil").hidden = true; $("suivi").hidden = false; $("onglets").hidden = !code;
+  await Promise.all([lireDirect(), reglerHorloge()]);
+  (function boucle() { try { dessiner(); } finally { requestAnimationFrame(boucle); } })();
+  garderAllume();
+  // FILET : même si le temps réel est coupé (réseau d'entreprise, veille du téléphone), on relit toutes les 5 s.
+  setInterval(lireDirect, 5000);
+  setInterval(() => chargerRapport().catch(() => {}), 15000);
+  setInterval(() => { chargerAcces().catch(() => {}); reglerHorloge(); }, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { lireDirect(); reglerHorloge(); garderAllume(); } });
+  addEventListener("online", lireDirect);
+  try {
+    const { createClient } = await import("https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm");
+    createClient(BASE, CLE_PUBLIQUE).channel("direct-" + id)
+      .on("postgres_changes", { event: "*", schema: "public", table: "time_code_direct", filter: `id=eq.${id}` }, p => { dernierContact = performance.now(); recevoirDirect(p.new); })
+      .subscribe(st => { if (st === "SUBSCRIBED") lireDirect(); });
+  } catch (e) {}
+}
+// L'écran ne doit pas s'éteindre pendant qu'on suit (le système relâche cette demande à chaque passage en arrière-plan).
+async function garderAllume() { try { await navigator.wakeLock?.request("screen"); } catch (e) {} }
+
+$("accueil").onsubmit = async e => {
+  e.preventDefault(); mettre($("erreur"), "");
+  try { await suivre($("code").value); }
+  catch (x) { mettre($("erreur"), x.message === "inconnu" ? "Identifiant inconnu : vérifiez-le auprès de la personne qui vous l'a donné." : "Pas de connexion internet : réessayez."); }
+};
+$("changer").onclick = () => { memoire.garder(""); location.href = location.pathname; };
+$("oPrepa").onclick = e => { if (!$("oPrepa").getAttribute("href")) { e.preventDefault(); alert("Le lien de préparation des comédiens n'a pas encore été ajouté."); } };
+if (navigator.standalone || matchMedia("(display-mode:standalone)").matches) $("astuce").hidden = true;
+
 (async () => {
-  if (/^[a-z0-9]{12,40}$/.test(id)) brancherDirect();
-  if (await charger()) { horloge(); setInterval(async () => { await charger(); horloge(); }, 15000); setInterval(horloge, 20000); }
+  const q = new URLSearchParams(location.search), depart = q.get("p") || (VIEUX ? "" : memoire.lire());
+  $("code").value = depart;
+  if (!depart && !VIEUX) { $("accueil").hidden = false; return; }
+  try { await suivre(depart); }
+  catch (x) { $("accueil").hidden = false; mettre($("erreur"), x.message === "inconnu" ? "Projet introuvable : vérifiez l'identifiant." : "Pas de connexion internet : touchez « Suivre » pour réessayer."); }
 })();
 </script>
 </body>

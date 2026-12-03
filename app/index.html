@@ -94,11 +94,16 @@ kbd{font-family:var(--f-tc);font-size:11px;border:1px solid var(--line);border-b
 /* DEUX ÉCRANS (demande de Mathieu) : la liste des chansons sert à CHOISIR ; une fois une chanson ouverte,
    on ne voit plus qu'elle : timecode + forme d'onde tout de suite, « ‹ Chansons » pour revenir. */
 body.vue-liste .main{display:none}
-body.vue-chanson #pnlListe{display:none}
+body.vue-chanson #pnlListe,body.vue-chanson #pnlSuivi{display:none}
+#pnlSuivi label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+#pnlSuivi input{color:var(--fg);padding:9px 10px}
+#pnlSuivi .actions{display:flex;flex-wrap:wrap;gap:8px}
+#pnlSuivi .actions button{flex:1 1 12em;border-radius:99px;padding:10px 16px}
+body.en-direct #sDirect{background:var(--top);border-color:var(--top);color:#fff}
 .retour{display:none}
 body.vue-chanson .retour{display:inline-block;font-weight:600}
 body.vue-chanson h1,body.vue-chanson #proj,body.vue-chanson #fps,body.vue-chanson .lat,body.vue-chanson #bImport{display:none!important}
-#pnlListe{margin-bottom:12px}
+#pnlListe,#pnlSuivi{margin-bottom:12px}
 .songs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .song{border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;gap:8px 12px;align-items:center;cursor:pointer;flex-wrap:wrap;max-width:100%}
 .song:hover{border-color:var(--accent)}
@@ -186,7 +191,6 @@ body.en-direct #cadence::after{content:" · ● direct";color:#e5484d;font-weigh
       <option value="avid">Marqueurs Avid</option>
       <option value="copy">Copier la liste</option>
       <option value="publier">Publier en ligne (lien de suivi)</option>
-      <option value="direct" id="optDirect">Direct pour les invités</option>
       <option value="sync">Synchroniser avec un autre appareil</option>
     </select>
   </div>
@@ -195,6 +199,12 @@ body.en-direct #cadence::after{content:" · ● direct";color:#e5484d;font-weigh
 <div class="exp panel" id="expBox" hidden>
   <label for="expText" id="expLabel"></label>
   <textarea id="expText" readonly></textarea>
+</div>
+<div class="panel" id="pnlSuivi">
+  <h2>Suivi pour les assistants</h2>
+  <label>Identifiant du projet<input id="sCode" maxlength="40" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="choisi tout seul si vide"></label>
+  <label>Lien ProdPilot de préparation des comédiens<input id="sPrepa" type="url" inputmode="url" autocapitalize="none" autocorrect="off" placeholder="https://prodpilot.app/…"></label>
+  <div class="actions"><button id="sDirect" class="primary">Lancer le direct</button><button id="sPartage">Envoyer le lien aux assistants</button></div>
 </div>
 <div class="panel" id="pnlListe">
   <h2>Chansons du projet</h2>
@@ -338,7 +348,8 @@ try {
 if (!store.projects.length) store.projects.push({ id: uid(), nom: "Mon projet", fps: "25", current: null, songs: [] });
 let project = store.projects.find(p => p.id === store.current) || store.projects[0];
 store.current = project.id;
-let direct = false, directH = 0, rapportH = 0; // mode invité et lien de suivi (voir plus bas)
+// le direct reprend tout seul si l'app se relance en plein show (moins de 12 h après l'avoir lancé)
+let direct = !!project.rapport && store.direct?.id === project.id && Date.now() - store.direct.le < 12 * 3600e3, directH = 0, rapportH = 0; // mode invité et lien de suivi (voir plus bas)
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} envoyerDirect(); republierPlusTard(); synchroPlusTard(); };
 const media = new Map(); // id du morceau → { url, peaks, pps, duration }
 
@@ -630,7 +641,8 @@ function seek(t) {
   tick(true);
 }
 for (const el of lecteurs) {
-el.addEventListener("canplay", () => { if (el === audio && audio.paused) sauter(); });
+// seulement si le lecteur n'y est pas déjà : chaque saut redéclenche « canplay », il tournerait en boucle
+el.addEventListener("canplay", () => { if (el === audio && audio.paused && voulu != null && Math.abs(audio.currentTime - voulu) > 0.005) sauter(); });
 // Premier « play » d'un son pas encore chargé : on démarre en silence, on saute à la barre, puis on remet le son.
 el.addEventListener("playing", () => {
   if (el !== audio) return;
@@ -677,7 +689,7 @@ function suivreRelais() { // à chaque image
   if (Math.min(sortie(s), audio.duration || duration()) - audio.currentTime <= relais.lat + 0.008) { relais.parti = true; autre.play().catch(() => {}); }
 }
 function stopShuttle() { if (shuttle) envoyerDirect(); shuttle = 0; }
-function stopAll() { annulerRelais(); pre = null; attente = null; stopShuttle(); audio.pause(); audio.playbackRate = 1; tick(true); }
+function stopAll() { annulerRelais(); pre = null; attente = null; stopShuttle(); audio.pause(); audio.playbackRate = 1; envoyerDirect(); tick(true); }
 function demarrer() {
   attente = null;
   audio.playbackRate = 1;
@@ -1132,7 +1144,6 @@ $("exp").onchange = e => {
   const what = e.target.value; e.target.value = "";
   if (!what) return;
   if (what === "publier") return publier(); // publie tout le projet, même un morceau sans marqueur
-  if (what === "direct") return basculerDirect();
   if (what === "sync") return lierAppareil();
   if (!rows().length) return toast("Aucun marqueur à exporter.");
   // Dans l'app iPhone, c'est l'app qui ouvre le menu de partage (AirDrop, Mail, Fichiers, Messages…).
@@ -1208,32 +1219,80 @@ function republierPlusTard() {
 // donc rien ne part pendant la lecture et le son reste 100 % local. Sans réseau, le direct se tait, l'app continue.
 async function basculerDirect() {
   if (direct) return arreterDirect();
-  if (!(await publier())) return;
-  direct = true; document.body.classList.add("en-direct");
-  $("optDirect").textContent = "Arrêter le direct invités";
-  pousserDirect();
-  toast("Direct lancé : les invités voient le timecode en direct avec le lien de suivi.");
+  if (!(await reglerAcces())) return;
+  await reglerHorloge();
+  direct = true; store.direct = { id: project.id, le: Date.now() }; save();
+  renderSuivi(); pousserDirect();
+  toast(`Direct lancé : les assistants suivent avec l'identifiant « ${project.code} ».`);
 }
 function arreterDirect() {
-  direct = false; document.body.classList.remove("en-direct");
-  $("optDirect").textContent = "Direct pour les invités";
-  pousserDirect(); toast("Direct arrêté.");
+  direct = false; delete store.direct; save();
+  renderSuivi(); pousserDirect(); toast("Direct arrêté.");
 }
-function envoyerDirect() { if (direct) { clearTimeout(directH); directH = setTimeout(pousserDirect, 120); } }
+// IDENTIFIANT DU PROJET (demande de Mathieu) : le mot que les assistants tapent pour suivre. Il mène au timecode et au
+// lien ProdPilot de préparation ; ce lien ne se lit qu'en connaissant l'identifiant.
+const enCode = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+async function reglerAcces() {
+  const p = project;
+  if (!p.songs.some(s => !s.demo)) return toast("Importez au moins un morceau d'abord.");
+  const prepa = $("sPrepa").value.trim();
+  if (prepa && !/^https:\/\/\S+$/.test(prepa)) return toast("Le lien de préparation doit commencer par https://");
+  const code = enCode($("sCode").value) || `${enCode(p.nom).slice(0, 30) || "projet"}-${100 + crypto.getRandomValues(new Uint16Array(1))[0] % 900}`;
+  if (code.length < 4) return toast("L'identifiant doit faire au moins 4 caractères.");
+  if (!p.rapport) { p.rapport = { id: hasard(16), cle: hasard(32) }; save(); }
+  try {
+    if (!(await envoyerRapport())) throw 0;
+    if (!(await rpc("time_code_acces_regler", { p_id: p.rapport.id, p_cle: p.rapport.cle, p_code: code, p_prepa: prepa }))) return toast(`L'identifiant « ${code} » est déjà pris : choisissez-en un autre.`);
+  } catch (e) { return toast("Pas enregistré : vérifiez la connexion internet, puis réessayez."); }
+  Object.assign(store.projects.find(x => x.id === p.id) || p, { code, prepa }); save(); renderSuivi(); // la synchro a pu remplacer p entre-temps
+  return true;
+}
+function renderSuivi() {
+  document.body.classList.toggle("en-direct", direct);
+  $("sDirect").textContent = direct ? "● En direct — arrêter" : "Lancer le direct";
+  for (const [champ, v] of [["sCode", project.code], ["sPrepa", project.prepa]]) if (document.activeElement !== $(champ)) $(champ).value = v || "";
+}
+$("sDirect").onclick = basculerDirect;
+$("sCode").onchange = $("sPrepa").onchange = async () => { if (await reglerAcces()) toast("Enregistré pour les assistants."); };
+$("sCode").onkeydown = $("sPrepa").onkeydown = e => { if (e.key === "Enter") e.target.blur(); };
+$("sPartage").onclick = async () => {
+  if (!(await reglerAcces())) return;
+  const lien = PAGE_SUIVI.replace("#", "?p=") + project.code;
+  if (window.ReactNativeWebView) return window.ReactNativeWebView.postMessage(JSON.stringify({ type: "texte", text: lien }));
+  navigator.clipboard?.writeText(lien).catch(() => {});
+  showText("Lien à envoyer aux assistants (déjà copié)", lien);
+};
+// HORLOGE COMMUNE : chaque téléphone a quelques dixièmes d'écart ; on se cale tous sur l'heure du serveur, en gardant
+// la mesure la plus rapide (la moins faussée par le réseau).
+let ecart = 0;
+async function reglerHorloge() {
+  let mieux = Infinity;
+  for (let i = 0; i < 5; i++) try {
+    const d = performance.now(), h = await rpc("time_code_heure", {}), aller = performance.now() - d;
+    if (aller < mieux) { mieux = aller; ecart = h + aller / 2 - Date.now(); }
+  } catch (e) { return; }
+}
+setInterval(() => { if (direct) reglerHorloge(); }, 60000);
+let envoiPrevu = false; // un envoi déjà prévu n'est jamais repoussé : une rafale d'événements ne doit pas faire taire le direct
+function envoyerDirect() { if (direct && !envoiPrevu) { envoiPrevu = true; setTimeout(() => { envoiPrevu = false; pousserDirect(); }, 60); } }
 async function pousserDirect() {
   if (!project.rapport) return;
-  const s = song(), r = R();
-  const etat = { on: direct, morceau: s && !s.demo ? s.name.replace(/\.[^.]+$/, "") : "", sf: startFrames(s), dur: duration(),
-    r: { num: r.num, den: r.den, df: !!r.df, label: r.label },
-    t: heard(), a: Date.now(), v: shuttle ? -shuttle : pre ? 1 : (audio.paused ? 0 : audio.playbackRate),
-    marqueurs: s && !s.demo ? sorted(s).map(m => ({ t: m.t, nom: m.name })) : [] };
+  const s = song(), r = R(), n = suivante(s);
+  clearTimeout(directH);
+  const fiche = x => ({ i: project.songs.filter(y => !y.demo).indexOf(x), morceau: x && !x.demo ? x.name.replace(/\.[^.]+$/, "") : "", sf: startFrames(x), de: entree(x),
+    fin: Number.isFinite(sortie(x)) ? sortie(x) : null, dur: media.get(x?.id)?.duration ?? 0, marqueurs: x && !x.demo ? sorted(x).map(m => ({ t: m.t, nom: m.name })) : [] });
+  const etat = { on: direct, ...fiche(s), r: { num: r.num, den: r.den, df: !!r.df, label: r.label },
+    suite: n ? { ...fiche(n), auto: s.apres === "enchainer" } : null, // les assistants enchaînent seuls à la sortie, sans attendre le réseau
+    preroll: !!pre, attente: attente ? (attente.auto ? "auto" : "pause") : "",
+    t: heard(), a: Date.now() + ecart, v: shuttle ? -shuttle : pre ? 1 : (audio.paused ? 0 : audio.playbackRate) };
   try {
-    const res = await fetch(EN_LIGNE.replace("time_code_publier", "time_code_direct_envoyer"), { method: "POST", keepalive: true,
+    const res = await fetch(EN_LIGNE.replace("time_code_publier", "time_code_direct_envoyer"), { method: "POST", keepalive: true, signal: AbortSignal.timeout(4000),
       headers: { apikey: CLE_PUBLIQUE, "Content-Type": "application/json" },
       body: JSON.stringify({ p_id: project.rapport.id, p_cle: project.rapport.cle, p_etat: etat }) });
     if (!res.ok) throw new Error(res.status);
   } catch (e) {
-    if (direct && Date.now() - (pousserDirect.alerte || 0) > 30000) { pousserDirect.alerte = Date.now(); toast("Direct : pas de connexion, les invités ne suivent plus."); }
+    if (direct) { clearTimeout(directH); directH = setTimeout(pousserDirect, 1000); } // 5G qui tousse : on renvoie la position du moment
+    if (direct && Date.now() - (pousserDirect.alerte || 0) > 30000) { pousserDirect.alerte = Date.now(); toast("Direct : pas de connexion, les assistants continuent sur la dernière position reçue."); }
   }
 }
 setInterval(() => { if (direct) pousserDirect(); }, 10000);
@@ -1287,7 +1346,7 @@ async function synchroniser() {
   if (!store.sync || syncEnCours || !navigator.onLine) return;
   // pas pendant qu'on déplace un marqueur ou qu'on tape : on réessaie un peu plus tard
   const ici = document.activeElement;
-  if (drag || !$("tcEdit").hidden || ici?.matches?.("#songs input,#marks input") || ici?.id === "projNom") return synchroPlusTard(3000);
+  if (drag || !$("tcEdit").hidden || ici?.matches?.("#songs input,#marks input,#pnlSuivi input") || ici?.id === "projNom") return synchroPlusTard(3000);
   syncEnCours = true;
   try {
     for (let essai = 0; essai < 5; essai++) {
@@ -1351,6 +1410,7 @@ function renderProjects() {
   sel.add(new Option("Renommer ce projet", "__renommer"));
   sel.add(new Option("Supprimer ce projet", "__supprimer"));
   sel.value = project.id;
+  renderSuivi();
 }
 function switchProject(id) {
   if (direct) arreterDirect(); // le lien de suivi appartient au projet qu'on quitte
@@ -1448,6 +1508,7 @@ addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("drop").hidden = true; importFiles([...e.dataTransfer.files]); });
 
 renderProjects(); renderSongs(); select(project.current); loadDemo(); vue("liste");
+if (direct) { pousserDirect(); reglerHorloge(); }
 synchroPlusTard(300); // rattrape ce qui a changé sur l'autre appareil pendant que celui-ci était fermé
 $("retour").onclick = () => vue("liste");
 // UNE ERREUR NE DOIT JAMAIS FIGER L'ÉCRAN : la boucle repart à chaque image même si un calcul a échoué,
