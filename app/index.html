@@ -131,6 +131,25 @@ td.act{white-space:nowrap;width:1%}
 button:disabled{opacity:.35;cursor:default}
 tr.cur td{background:color-mix(in srgb,var(--mark) 14%,transparent)}
 .empty{color:var(--muted);padding:14px 6px}
+/* GRAND ÉCRAN À LA SOURIS : les marqueurs passent en colonne à droite (demande de Mathieu, 2026-12-18), chaque marqueur
+   devient une petite fiche (timecode + rôle + boutons, puis nom, puis note) et la liste défile sans allonger la page. */
+@media (min-width:1100px) and (pointer:fine){
+  .main{display:grid;grid-template-columns:minmax(0,1fr) minmax(340px,28%);align-items:start}
+  .screen,#pnlOnde{grid-column:1}
+  #pnlMarques{grid-column:2;grid-row:1/3;height:0;min-height:100%;align-self:stretch}
+  #pnlMarques .tablewrap{flex:1;min-height:0;overflow:auto}
+  #pnlMarques thead{display:none}
+  #marks tr{display:grid;grid-template-columns:2em minmax(0,1fr) auto;gap:6px;padding:8px 0;border-bottom:1px solid var(--line)}
+  #marks td{border:0;padding:0}
+  #marks td:nth-child(3),#marks td:nth-child(4){grid-column:2/4}
+  #marks td.act{grid-column:3;grid-row:1}
+  #marks td.empty{grid-column:1/-1}
+  #marks tr.cur{background:color-mix(in srgb,var(--mark) 14%,transparent)}
+  #marks tr.cur td{background:none}
+  .tcrole{flex-direction:row}
+  .tcbox{container-type:inline-size}
+  .big,.big-edit{font-size:min(150px,14cqi)}
+}
 .toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--fg);color:var(--bg);padding:8px 14px;border-radius:8px;max-width:calc(100% - 32px);font-size:13px;z-index:20}
 .drop{position:fixed;inset:0;background:color-mix(in srgb,var(--accent) 18%,transparent);border:3px dashed var(--accent);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:600;z-index:30;pointer-events:none}
 .exp textarea{width:100%;min-height:120px;font-family:var(--f-tc);font-size:12px;background:var(--wave-bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:8px}
@@ -594,7 +613,7 @@ function renderMarks() {
   s.markers.forEach((mk, i) => {
     const tr = document.createElement("tr"); tr.dataset.id = mk.id;
     tr.innerHTML = `<td class="n">${i + 1}</td><td><span class="tcrole"><input class="tc-in" aria-label="Timecode du marqueur"><select aria-label="Rôle du marqueur"><option value="">Repère</option><option value="entree">Entrée</option><option value="sortie">Sortie</option></select></span></td>
-      <td><input aria-label="Nom du marqueur"></td><td><input aria-label="Note"></td>
+      <td><input aria-label="Nom du marqueur" placeholder="Nom / événement"></td><td><input aria-label="Note" placeholder="Note"></td>
       <td class="act"><button data-a="go">Aller</button> <button data-a="del" aria-label="Supprimer le marqueur">×</button></td>`;
     const [tcI, nameI, noteI] = tr.querySelectorAll("input");
     tcI.value = framesToTC(sf + secToFrame(mk.t, r), r); nameI.value = mk.name; noteI.value = mk.note || "";
