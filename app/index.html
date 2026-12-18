@@ -1179,7 +1179,7 @@ $("exp").onchange = e => {
 // Le lien et sa clé secrète d'écriture sont propres à chaque projet et restent sur cet appareil.
 const EN_LIGNE = "https://nununnxrldxpwrfnllgc.supabase.co/rest/v1/rpc/time_code_publier";
 const CLE_PUBLIQUE = "sb_publishable_LXYAN8wmpB_cqr0HObuoKQ_xsa9PvUT"; // clé publique : ne permet pas d'écrire seule
-const PAGE_SUIVI = "https://matj0p.github.io/time-code-suivi/#";
+const PAGE_SUIVI = "https://timecode.mathieuperez.work/#";
 const hasard = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
 async function publier() {
   const morceaux = project.songs.filter(s => !s.demo);
