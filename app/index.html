@@ -647,6 +647,11 @@ function highlightMark() {
   if (cur === lastCur && arguments[0] !== true) return;
   lastCur = cur;
   for (const tr of $("marks").children) tr.classList.toggle("cur", tr.dataset.id === cur);
+  // LA LISTE SUIT LE TIMECODE (colonne de droite, grand écran) : le marqueur en cours remonte en haut de la liste.
+  // Seule la liste défile, jamais la page ; on ne bouge pas pendant que Mathieu tape dans un marqueur.
+  const wrap = $("marks").closest(".tablewrap"), tr = cur && $("marks").querySelector(`tr[data-id="${cur}"]`);
+  if (tr && wrap.scrollHeight > wrap.clientHeight && !wrap.contains(document.activeElement))
+    wrap.scrollTo({ top: wrap.scrollTop + tr.getBoundingClientRect().top - wrap.getBoundingClientRect().top - 8, behavior: "smooth" });
 }
 
 // ---------- Transport ----------
