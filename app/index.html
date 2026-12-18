@@ -94,20 +94,23 @@ kbd{font-family:var(--f-tc);font-size:11px;border:1px solid var(--line);border-b
 /* DEUX ÉCRANS (demande de Mathieu) : la liste des chansons sert à CHOISIR ; une fois une chanson ouverte,
    on ne voit plus qu'elle : timecode + forme d'onde tout de suite, « ‹ Chansons » pour revenir. */
 body.vue-liste .main{display:none}
-body.vue-chanson #pnlListe,body.vue-chanson #pnlSuivi{display:none}
+body.vue-chanson #pnlListe,body.vue-chanson #pnlSuivi,body.vue-chanson #pnlEcoute,body.vue-chanson #pnlVersions{display:none}
+body.ecoute #pnlSuivi{display:none}
+#pnlEcoute p{margin:0;color:var(--muted);line-height:1.4}
+.nouveau{color:var(--accent);font-weight:700}
 #debut{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:10px;padding:32px max(24px,calc(50% - 13rem))}
 #debut h1{font-size:30px;margin-bottom:18px}
 #debut button{border-radius:99px;padding:16px;font-size:17px;font-weight:600}
 #debut p{margin:0 0 16px;color:var(--muted);text-align:center;line-height:1.4}
-#pnlSuivi label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
-#pnlSuivi input{color:var(--fg);padding:9px 10px}
+#pnlSuivi label,#pnlEcoute label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+#pnlSuivi input,#pnlEcoute input{color:var(--fg);padding:9px 10px}
 #pnlSuivi .actions{display:flex;flex-wrap:wrap;gap:8px}
 #pnlSuivi .actions button{flex:1 1 12em;border-radius:99px;padding:10px 16px}
 body.en-direct #sDirect{background:var(--top);border-color:var(--top);color:#fff}
 .retour{display:none}
 body.vue-chanson .retour{display:inline-block;font-weight:600}
 body.vue-chanson h1,body.vue-chanson #proj,body.vue-chanson #fps,body.vue-chanson .lat,body.vue-chanson #bImport{display:none!important}
-#pnlListe,#pnlSuivi{margin-bottom:12px}
+#pnlListe,#pnlSuivi,#pnlEcoute,#pnlVersions{margin-bottom:12px}
 .songs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .song{border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;gap:8px 12px;align-items:center;cursor:pointer;flex-wrap:wrap;max-width:100%}
 .song:hover{border-color:var(--accent)}
@@ -222,6 +225,7 @@ body.en-direct #cadence::after{content:" · ● direct";color:#e5484d;font-weigh
       <option value="copy">Copier la liste</option>
       <option value="publier">Publier en ligne (lien de suivi)</option>
       <option value="sync">Synchroniser avec un autre appareil</option>
+      <option value="reali">Envoyer au réalisateur (lien de modification)</option>
     </select>
   </div>
 </header>
@@ -229,6 +233,15 @@ body.en-direct #cadence::after{content:" · ● direct";color:#e5484d;font-weigh
 <div class="exp panel" id="expBox" hidden>
   <label for="expText" id="expLabel"></label>
   <textarea id="expText" readonly></textarea>
+</div>
+<div class="panel" id="pnlEcoute" hidden>
+  <h2>Projet partagé avec vous</h2>
+  <p id="eTexte"></p>
+  <label>Votre nom (pour l'auteur du projet)<input id="eNom" maxlength="80" placeholder="ex. le réalisateur"></label>
+</div>
+<div class="panel" id="pnlVersions" hidden>
+  <h2>Versions du réalisateur</h2>
+  <ul class="songs" id="versions"></ul>
 </div>
 <div class="panel" id="pnlSuivi">
   <h2>Suivi pour les assistants</h2>
@@ -380,7 +393,7 @@ let project = store.projects.find(p => p.id === store.current) || store.projects
 store.current = project.id;
 // le direct reprend tout seul si l'app se relance en plein show (moins de 12 h après l'avoir lancé)
 let direct = !!project.rapport && store.direct?.id === project.id && Date.now() - store.direct.le < 12 * 3600e3, directH = 0, rapportH = 0; // mode invité et lien de suivi (voir plus bas)
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} envoyerDirect(); republierPlusTard(); synchroPlusTard(); };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} envoyerDirect(); republierPlusTard(); synchroPlusTard(); versionPlusTard(); };
 const media = new Map(); // id du morceau → { url, peaks, pps, duration }
 
 // LES SONS SONT GARDÉS SUR L'APPAREIL (base locale du navigateur / de l'app) : en rouvrant Time Code on retrouve
@@ -404,6 +417,8 @@ const sons = (() => {
 })();
 const essayes = new Set();
 const recherches = new Map(); // une seule tentative par ouverture, partagée entre le préchargement et l'ouverture du morceau
+// une copie de version garde les identifiants des morceaux, donc leurs sons : on n'efface qu'au dernier projet qui s'en sert
+function oublierSon(id) { if (!store.projects.some(p => p.songs.some(s => s.id === id))) { media.delete(id); recherches.delete(id); sons.effacer(id); } }
 function retrouverSon(id) { // charge le son gardé d'un morceau
   if (!recherches.has(id)) recherches.set(id, (async () => {
     try {
@@ -592,7 +607,7 @@ function renderSongs() {
     del.onclick = e => { // deux clics pour retirer : évite de perdre des marqueurs par erreur
       e.stopPropagation();
       if (!del.dataset.arm) { del.dataset.arm = 1; del.textContent = "Retirer ?"; setTimeout(() => { delete del.dataset.arm; del.textContent = "×"; }, 3000); return; }
-      project.songs = project.songs.filter(x => x !== s); media.delete(s.id); recherches.delete(s.id); sons.effacer(s.id);
+      project.songs = project.songs.filter(x => x !== s); oublierSon(s.id);
       if (project.current === s.id) project.current = project.songs[0]?.id ?? null;
       save(); select(project.current);
     };
@@ -1180,6 +1195,7 @@ $("exp").onchange = e => {
   if (!what) return;
   if (what === "publier") return publier(); // publie tout le projet, même un morceau sans marqueur
   if (what === "sync") return lierAppareil();
+  if (what === "reali") return envoyerAuRealisateur();
   if (!rows().length) return toast("Aucun marqueur à exporter.");
   // Dans l'app iPhone, c'est l'app qui ouvre le menu de partage (AirDrop, Mail, Fichiers, Messages…).
   const app = window.ReactNativeWebView;
@@ -1444,17 +1460,187 @@ async function lierAppareil() {
   toast("Synchronisé ! Importez les sons sur cet appareil : chaque morceau retrouve ses marqueurs.");
 }
 
+// ---------- Lien de modification pour le réalisateur ----------
+// DEMANDE DE MATHIEU (2026-12-18) : « exporter le projet + chansons pour faire réécouter au réalisateur ; s'il veut
+// faire des modifications il peut, mais ça fait une copie du projet et me notifie des versions ».
+// Mathieu : Exporter › Envoyer au réalisateur. Les sons sont compressés en MP3 SUR SON APPAREIL (écoute, pas master)
+// puis déposés en ligne avec le projet ; il reçoit un lien. Le réalisateur l'ouvre : il écoute, et s'il touche à quoi
+// que ce soit, ses changements partent dans SA version. Le projet de Mathieu ne bouge jamais ; Mathieu voit arriver
+// les versions (bandeau + « • nouvelle version » dans la liste des projets) et ouvre chacune en copie.
+const STOCKAGE = EN_LIGNE.replace("/rest/v1/rpc/time_code_publier", "/storage/v1/object/");
+const PAGE_OUTIL = PAGE_SUIVI.replace("#", "app/");
+var versionH = 0, versionsRecues = new Map(), annoncees = new Set(); // var : save() peut passer ici avant cette ligne
+function contenu(p) { return canon({ fps: p.fps, songs: p.songs.filter(s => !s.demo).map(({ son, ...s }) => s) }); }
+
+let lame = null; // encodeur MP3 : chargé seulement au moment d'un partage, jamais à l'ouverture
+function chargerLame() {
+  return lame ||= new Promise((ok, ko) => {
+    const sc = document.createElement("script");
+    sc.src = "https://cdnjs.cloudflare.com/ajax/libs/lamejs/1.2.1/lame.min.js";
+    sc.integrity = "sha384-xuasJXVcyv3hZq0eYpelEkBC8l4yufatZXDsKuyCU2rqfhDCb+ftuE/mSfZAteiK"; sc.crossOrigin = "anonymous";
+    sc.onload = () => ok(window.lamejs); sc.onerror = () => { lame = null; ko(new Error("encodeur MP3 injoignable")); };
+    document.head.append(sc);
+  });
+}
+async function versMp3(buf, avancer) {
+  const lj = await chargerLame();
+  actx = actx || new (window.AudioContext || window.webkitAudioContext)();
+  const ab = await actx.decodeAudioData(buf.slice(0)); // le navigateur rend du 44,1 ou 48 kHz, que le MP3 accepte
+  // débit le plus haut qui garde le fichier sous 45 Mo (limite du dépôt : 50 Mo) ; 1 h 10 de show → 80 kb/s
+  const kbps = [128, 112, 96, 80, 64].find(k => ab.duration * k * 125 < 45e6) || 64;
+  const ch = Math.min(2, ab.numberOfChannels), enc = new lj.Mp3Encoder(ch, ab.sampleRate, kbps);
+  const g = ab.getChannelData(0), d = ch > 1 ? ab.getChannelData(1) : g, N = 1152, a = new Int16Array(N), b = new Int16Array(N), parts = [];
+  // L'ENCODEUR AJOUTE 1105 ÉCHANTILLONS DE SILENCE EN TÊTE (mesuré : le son arrivait 23 ms en retard sur les marqueurs) :
+  // on saute autant d'échantillons au début pour que le son retombe à l'image près.
+  for (let i = 1105; i < g.length; i += N) {
+    const n = Math.min(N, g.length - i);
+    for (let j = 0; j < n; j++) { a[j] = Math.max(-1, Math.min(1, g[i + j])) * 32767; b[j] = Math.max(-1, Math.min(1, d[i + j])) * 32767; }
+    const o = enc.encodeBuffer(a.subarray(0, n), b.subarray(0, n)); if (o.length) parts.push(o);
+    if ((i - 1105) % (N * 400) === 0) { avancer(i / g.length); await new Promise(r => setTimeout(r)); } // l'écran reste vivant
+  }
+  parts.push(enc.flush());
+  return new Blob(parts, { type: "audio/mpeg" });
+}
+function donneesPartage(p) {
+  return { fps: p.fps, songs: p.songs.filter(s => !s.demo).map(s => ({ ...s, son: p.partage.sons[s.id] || null })) };
+}
+async function envoyerAuRealisateur() {
+  const p = project, morceaux = p.songs.filter(s => !s.demo);
+  if (!morceaux.length) return toast("Importez au moins un morceau avant de partager.");
+  if (p.ecoute) return toast("Ce projet vous a été partagé : vos modifications partent déjà vers son auteur.");
+  p.partage ||= { id: hasard(16), cle: hasard(32), sons: {} }; save();
+  const publier = () => rpc("time_code_ecoute_publier", { p_id: p.partage.id, p_cle: p.partage.cle, p_titre: p.nom, p_donnees: donneesPartage(p) }).then(() => true, () => false);
+  if (!(await publier())) return toast("Envoi impossible : vérifiez la connexion internet, puis réessayez."); // le lien d'abord : les sons ne se déposent que dans un lien existant
+  const sansSon = [];
+  for (const [i, s] of morceaux.entries()) {
+    const nom = `${i + 1}/${morceaux.length} « ${s.name.replace(/\.[^.]+$/, "")} »`;
+    const v = await sons.lire(s.id);
+    if (!v?.buf) { sansSon.push(s.name); continue; }
+    const chemin = `${p.partage.id}/${s.id}-${v.buf.byteLength}.mp3`; // la taille change si on réimporte un autre son
+    if (p.partage.sons[s.id] === chemin) continue; // déjà en ligne
+    try {
+      const mp3 = await versMp3(v.buf, f => toast(`Compression du son ${nom}… ${Math.round(f * 100)} %`));
+      toast(`Envoi du son ${nom} (${(mp3.size / 1e6).toFixed(1)} Mo)…`);
+      const res = await fetch(STOCKAGE + "time-code-sons/" + chemin, { method: "POST", headers: { apikey: CLE_PUBLIQUE, "Content-Type": "audio/mpeg" }, body: mp3 });
+      if (!res.ok && res.status !== 409) throw new Error(res.status); // 409 : déjà déposé lors d'un essai précédent
+    } catch (e) { return toast(`Envoi du son ${nom} impossible (${e.message}). Réessayez : ce qui est déjà parti n'est pas renvoyé.`); }
+    p.partage.sons[s.id] = chemin; save();
+  }
+  if (!(await publier())) return toast("Envoi impossible : vérifiez la connexion internet, puis réessayez.");
+  const lien = PAGE_OUTIL + "?ecoute=" + p.partage.id;
+  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify({ type: "texte", text: lien }));
+  else navigator.clipboard?.writeText(lien).catch(() => {});
+  showText(`Lien de modification de « ${p.nom} » pour le réalisateur (déjà copié). Pour lui envoyer vos derniers changements, refaites Exporter › Envoyer au réalisateur : le lien reste le même.`
+    + (sansSon.length ? ` Sans son sur cet appareil, donc partagé sans son : ${sansSon.join(", ")}.` : ""), lien);
+  toast("Lien prêt : envoyez-le au réalisateur.");
+  verifierVersions();
+}
+
+// Côté Mathieu : les versions reçues (toutes les 30 s, et en revenant sur l'outil).
+const nonVues = p => (versionsRecues.get(p.id) || []).some(v => (store.vues || {})[v.id] !== v.maj);
+async function verifierVersions() {
+  for (const p of store.projects.filter(p => p.partage)) {
+    let liste; try { liste = await rpc("time_code_versions_lire", { p_ecoute: p.partage.id, p_cle: p.partage.cle }); } catch (e) { continue; }
+    versionsRecues.set(p.id, liste);
+    for (const v of liste) if ((store.vues || {})[v.id] !== v.maj && !annoncees.has(v.id + v.maj)) {
+      annoncees.add(v.id + v.maj); toast(`Nouvelle version de ${v.auteur || "réalisateur"} pour « ${p.nom} »`);
+    }
+  }
+  if (document.activeElement !== $("proj")) renderProjects();
+}
+setInterval(() => { if (!document.hidden && !ecouteDemandee) verifierVersions(); }, 30000);
+addEventListener("focus", () => { if (!ecouteDemandee) verifierVersions(); });
+function renderVersions() {
+  const liste = versionsRecues.get(project.id) || [], ul = $("versions");
+  $("pnlVersions").hidden = !liste.length; ul.textContent = "";
+  for (const v of liste) {
+    const li = document.createElement("li"); li.className = "song";
+    li.innerHTML = `<span class="info"><span class="name"></span><span class="meta"></span></span><button>Ouvrir en copie</button>`;
+    li.querySelector(".name").textContent = `Version de ${v.auteur || "réalisateur"}`;
+    if ((store.vues || {})[v.id] !== v.maj) li.querySelector(".name").insertAdjacentHTML("beforeend", ` <span class="nouveau">nouveau</span>`);
+    li.querySelector(".meta").textContent = `modifiée le ${new Date(v.maj).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" })} · ${v.donnees.songs?.length || 0} morceau(x)`;
+    li.querySelector("button").onclick = e => { e.stopPropagation(); ouvrirVersion(project, v); };
+    ul.append(li);
+  }
+}
+function ouvrirVersion(source, v) {
+  // une copie à part : mêmes morceaux (donc mêmes sons sur cet appareil), marqueurs du réalisateur
+  const id = "v" + v.id; let p = store.projects.find(x => x.id === id);
+  if (!p) { p = { id, current: null }; store.projects.push(p); }
+  Object.assign(p, { nom: `${source.nom} — version de ${v.auteur || "réalisateur"}`, fps: v.donnees.fps || source.fps, songs: v.donnees.songs.map(({ son, ...s }) => s), copieDe: source.id });
+  (store.vues ||= {})[v.id] = v.maj;
+  switchProject(id); toast("Version ouverte en copie : votre projet d'origine n'a pas changé.");
+}
+
+// Côté réalisateur : le lien ?ecoute= ouvre le projet partagé, télécharge les sons, et ses changements font SA version.
+async function ouvrirEcoute(id) {
+  toast("Ouverture du projet partagé…");
+  let e; try { e = await rpc("time_code_ecoute_lire", { p_id: id }); } catch (err) { return toast("Lien injoignable : vérifiez la connexion internet, puis rechargez la page."); }
+  if (!e) return toast("Ce lien n'existe pas ou a été retiré.");
+  const pid = "e" + id; let p = store.projects.find(x => x.id === pid);
+  if (!p) { p = { id: pid, current: null, songs: [], ecoute: { id, base: "" } }; store.projects.push(p); }
+  const modifie = p.ecoute.base && contenu(p) !== p.ecoute.base;
+  if (!modifie) { // pas encore touché : on prend la dernière version de l'auteur
+    Object.assign(p, { nom: e.titre || "Projet partagé", fps: e.donnees.fps, songs: e.donnees.songs });
+    if (!p.songs.some(s => s.id === p.current)) p.current = p.songs[0]?.id ?? null;
+    p.ecoute.base = contenu(p);
+  } else if (contenu({ fps: e.donnees.fps, songs: e.donnees.songs }) !== p.ecoute.base)
+    toast("L'auteur a mis à jour son projet, mais vous l'aviez déjà modifié : votre version est gardée.");
+  store.choisi = true; switchProject(pid);
+  const aCharger = p.songs.filter(s => s.son);
+  for (const [i, s] of aCharger.entries()) {
+    const deja = await sons.lire(s.id);
+    if (deja?.son === s.son) continue;
+    toast(`Téléchargement du son ${i + 1}/${aCharger.length} « ${s.name.replace(/\.[^.]+$/, "")} »…`);
+    try {
+      const res = await fetch(STOCKAGE + "public/time-code-sons/" + s.son); if (!res.ok) throw new Error(res.status);
+      await sons.mettre(s.id, { buf: await res.arrayBuffer(), type: "audio/mpeg", name: s.name, son: s.son });
+      const m = media.get(s.id); if (m) URL.revokeObjectURL(m.url);
+      media.delete(s.id); recherches.delete(s.id); essayes.delete(s.id);
+    } catch (err) { toast(`Son « ${s.name} » indisponible pour l'instant : rechargez la page plus tard.`); }
+  }
+  if (project === p) { await retrouverSon(p.current); select(p.current); vue("liste"); }
+  toast("Projet prêt : touchez une chanson pour l'écouter.");
+}
+function renderEcoute() {
+  const e = project.ecoute; document.body.classList.toggle("ecoute", !!e); $("pnlEcoute").hidden = !e;
+  if (!e) return;
+  const modifie = contenu(project) !== e.base;
+  $("eTexte").textContent = !modifie
+    ? "Écoutez les chansons et lisez les marqueurs. Si vous modifiez quelque chose (marqueur, nom, note, timecode…), une copie est créée : c'est VOTRE version, envoyée toute seule à l'auteur du projet. Son projet à lui ne change pas."
+    : e.envoye ? `Votre version (copie) — envoyée à l'auteur du projet à ${new Date(e.envoye).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}. Chaque nouveau changement repart tout seul.`
+    : "Votre version (copie) — envoi à l'auteur du projet…";
+  if (document.activeElement !== $("eNom")) $("eNom").value = store.auteur || "";
+}
+$("eNom").onchange = () => { store.auteur = $("eNom").value.trim(); save(); if (project.ecoute?.version) envoyerVersion(project); };
+function versionPlusTard() {
+  const p = project; if (!p?.ecoute) return;
+  renderEcoute();
+  if (contenu(p) === p.ecoute.base) return;
+  clearTimeout(versionH); versionH = setTimeout(() => envoyerVersion(p), 2000);
+}
+async function envoyerVersion(p) {
+  p.ecoute.version ||= { id: hasard(16), cle: hasard(32) };
+  try {
+    await rpc("time_code_version_ecrire", { p_ecoute: p.ecoute.id, p_id: p.ecoute.version.id, p_cle: p.ecoute.version.cle, p_auteur: store.auteur || "",
+      p_donnees: { fps: p.fps, songs: p.songs.filter(s => !s.demo) } });
+    p.ecoute.envoye = Date.now();
+  } catch (e) { clearTimeout(versionH); versionH = setTimeout(() => envoyerVersion(p), 30000); } // sans réseau : on réessaie
+  try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {}
+  renderEcoute();
+}
+
 // ---------- Projets ----------
 function renderProjects() {
   const sel = $("proj"); sel.textContent = "";
-  for (const p of store.projects) sel.add(new Option(p.nom || "Sans nom", p.id));
+  for (const p of store.projects) sel.add(new Option((p.nom || "Sans nom") + (nonVues(p) ? " • nouvelle version" : ""), p.id));
   sel.add(new Option("──────────", "", false, false)); sel.lastChild.disabled = true;
   sel.add(new Option("+ Nouveau projet", "__nouveau"));
   sel.add(new Option("Renommer ce projet", "__renommer"));
   sel.add(new Option("Supprimer ce projet", "__supprimer"));
   sel.add(new Option("Suivre le projet de quelqu'un", "__suivre"));
   sel.value = project.id;
-  renderSuivi();
+  renderSuivi(); renderEcoute(); renderVersions();
 }
 function switchProject(id) {
   if (direct) arreterDirect(); // le lien de suivi appartient au projet qu'on quitte
@@ -1486,8 +1672,8 @@ $("proj").onchange = e => {
 $("projDel").onclick = e => { // confirmation explicite : un projet supprimé ne revient pas
   e.target.hidden = true;
   const p = project;
-  for (const s of p.songs) { media.delete(s.id); recherches.delete(s.id); sons.effacer(s.id); }
   store.projects = store.projects.filter(x => x !== p);
+  for (const s of p.songs) oublierSon(s.id);
   switchProject(store.projects[0].id);
   toast(`Projet « ${p.nom} » supprimé.`);
 };
@@ -1555,6 +1741,8 @@ addEventListener("drop", e => { e.preventDefault(); dragDepth = 0; $("drop").hid
 renderProjects(); renderSongs(); select(project.current); loadDemo(); vue("liste");
 if (direct) { pousserDirect(); reglerHorloge(); }
 synchroPlusTard(300); // rattrape ce qui a changé sur l'autre appareil pendant que celui-ci était fermé
+const ecouteDemandee = new URLSearchParams(location.search).get("ecoute");
+if (ecouteDemandee) ouvrirEcoute(ecouteDemandee); else verifierVersions();
 // PREMIÈRE OUVERTURE DE L'APP : suivre ou créer. Dès qu'il y a un morceau à soi, la question ne se pose plus.
 $("debut").hidden = !window.ReactNativeWebView || store.choisi || store.projects.some(p => p.songs.some(s => !s.demo));
 $("dCreer").onclick = () => { store.choisi = true; save(); $("debut").hidden = true; };
