@@ -102,6 +102,8 @@ body.ecoute #pnlSuivi{display:none}
 #debut h1{font-size:30px;margin-bottom:18px}
 #debut button{border-radius:99px;padding:16px;font-size:17px;font-weight:600}
 #debut p{margin:0 0 16px;color:var(--muted);text-align:center;line-height:1.4}
+.titreMarques{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.titreMarques select{max-width:100%;font-size:13px}
 #pnlSuivi label,#pnlEcoute label,#pnlSync label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 #pnlSuivi input,#pnlEcoute input,#pnlSync input{color:var(--fg);padding:9px 10px}
 #pnlSuivi .actions,#pnlSync .actions{display:flex;flex-wrap:wrap;gap:8px}
@@ -298,7 +300,7 @@ body.en-direct #cadence::after{content:" · ● direct";color:#e5484d;font-weigh
   </div>
 
   <div class="panel" id="pnlMarques">
-    <h2>Marqueurs</h2>
+    <div class="titreMarques"><h2>Marqueurs</h2><select id="reprendre" aria-label="Reprendre les marqueurs d'une autre chanson" hidden></select></div>
     <div class="tablewrap">
       <table>
         <thead><tr><th>#</th><th>Timecode</th><th>Nom / événement</th><th>Note</th><th></th></tr></thead>
@@ -622,7 +624,27 @@ function renderSongs() {
   }
 }
 
+// NOUVELLE VERSION D'UNE MUSIQUE (demande de Mathieu, 2026-12-20) : le nouveau fichier arrive sans marqueurs ; on
+// reprend ceux d'une autre chanson (de n'importe quel projet), avec son TC de début. Les marqueurs déjà là restent.
+function renderReprendre() {
+  const sel = $("reprendre"), cur = song();
+  const autres = store.projects.flatMap(p => p.songs.filter(x => !x.demo && x !== cur && x.markers.length).map(x => [p, x]));
+  sel.hidden = !cur || !autres.length; sel.textContent = "";
+  sel.add(new Option("Reprendre les marqueurs de…", ""));
+  for (const [p, x] of autres) sel.add(new Option(x.name.replace(/\.[^.]+$/, "") + (p === project ? "" : " — " + (p.nom || "Sans nom")) + ` (${x.markers.length})`, p.id + "/" + x.id));
+}
+$("reprendre").onchange = e => {
+  const [pid, sid] = e.target.value.split("/"), src = store.projects.find(p => p.id === pid)?.songs.find(x => x.id === sid), s = song();
+  e.target.value = ""; if (!src || !s) return;
+  const deja = new Set(s.markers.map(m => m.t + "|" + m.name));
+  const neufs = src.markers.filter(m => !deja.has(m.t + "|" + m.name)).map(m => ({ ...m, id: uid() }));
+  s.markers.push(...neufs); s.start = src.start;
+  save(); renderSongs(); renderMarks(); tick(true);
+  toast(`${neufs.length} marqueur${neufs.length > 1 ? "s" : ""} repris de « ${src.name.replace(/\.[^.]+$/, "")} » (et son timecode de début).`);
+};
+
 function renderMarks() {
+  renderReprendre();
   const tb = $("marks"); tb.textContent = "";
   const s = song(), r = R(), sf = startFrames(s);
   if (!s || !s.markers.length) {
