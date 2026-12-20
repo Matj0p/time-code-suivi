@@ -96,21 +96,21 @@ kbd{font-family:var(--f-tc);font-size:11px;border:1px solid var(--line);border-b
 body.vue-liste .main{display:none}
 body.vue-chanson #pnlListe,body.vue-chanson #pnlSuivi,body.vue-chanson #pnlEcoute,body.vue-chanson #pnlVersions{display:none}
 body.ecoute #pnlSuivi{display:none}
-#pnlEcoute p{margin:0;color:var(--muted);line-height:1.4}
+#pnlEcoute p,#syncTexte{margin:0;color:var(--muted);line-height:1.4}
 .nouveau{color:var(--accent);font-weight:700}
 #debut{position:fixed;inset:0;z-index:60;background:var(--bg);display:flex;flex-direction:column;justify-content:center;gap:10px;padding:32px max(24px,calc(50% - 13rem))}
 #debut h1{font-size:30px;margin-bottom:18px}
 #debut button{border-radius:99px;padding:16px;font-size:17px;font-weight:600}
 #debut p{margin:0 0 16px;color:var(--muted);text-align:center;line-height:1.4}
-#pnlSuivi label,#pnlEcoute label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
-#pnlSuivi input,#pnlEcoute input{color:var(--fg);padding:9px 10px}
-#pnlSuivi .actions{display:flex;flex-wrap:wrap;gap:8px}
-#pnlSuivi .actions button{flex:1 1 12em;border-radius:99px;padding:10px 16px}
+#pnlSuivi label,#pnlEcoute label,#pnlSync label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+#pnlSuivi input,#pnlEcoute input,#pnlSync input{color:var(--fg);padding:9px 10px}
+#pnlSuivi .actions,#pnlSync .actions{display:flex;flex-wrap:wrap;gap:8px}
+#pnlSuivi .actions button,#pnlSync .actions button{flex:1 1 12em;border-radius:99px;padding:10px 16px}
 body.en-direct #sDirect{background:var(--top);border-color:var(--top);color:#fff}
 .retour{display:none}
 body.vue-chanson .retour{display:inline-block;font-weight:600}
 body.vue-chanson h1,body.vue-chanson #proj,body.vue-chanson #fps,body.vue-chanson .lat,body.vue-chanson #bImport{display:none!important}
-#pnlListe,#pnlSuivi,#pnlEcoute,#pnlVersions{margin-bottom:12px}
+#pnlListe,#pnlSuivi,#pnlEcoute,#pnlVersions,#pnlSync{margin-bottom:12px}
 .songs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .song{border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;gap:8px 12px;align-items:center;cursor:pointer;flex-wrap:wrap;max-width:100%}
 .song:hover{border-color:var(--accent)}
@@ -233,6 +233,12 @@ body.en-direct #cadence::after{content:" · ● direct";color:#e5484d;font-weigh
 <div class="exp panel" id="expBox" hidden>
   <label for="expText" id="expLabel"></label>
   <textarea id="expText" readonly></textarea>
+</div>
+<div class="panel" id="pnlSync" hidden>
+  <h2>Synchroniser avec un autre appareil</h2>
+  <p id="syncTexte" hidden></p>
+  <label>Code affiché sur l'autre appareil (laissez vide pour en créer un)<input id="syncCode" maxlength="20" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="abcd-efgh-jkmn"></label>
+  <div class="actions"><button id="syncOk" class="primary">Synchroniser</button><button id="syncFermer">Annuler</button></div>
 </div>
 <div class="panel" id="pnlEcoute" hidden>
   <h2>Projet partagé avec vous</h2>
@@ -1432,19 +1438,28 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) sync
 
 const LETTRES = "abcdefghjkmnpqrstuvwxyz23456789"; // sans 0/o, 1/l/i : le code se recopie sans erreur
 const joli = c => c.match(/.{1,4}/g).join("-");
-async function lierAppareil() {
-  if (store.sync) return showText("Code de synchronisation : tapez-le sur l'autre appareil (Exporter › Synchroniser)", joli(store.sync.code));
-  let saisi = "";
-  try { saisi = prompt("Code affiché sur l'autre appareil ?\n(laissez vide pour créer un nouveau code)") ; } catch (e) {}
-  if (saisi === null) return;
+// LE CODE SE TAPE DANS LA PAGE, PAS DANS UNE FENÊTRE : l'app iPhone n'affiche pas les fenêtres de saisie du navigateur
+// (Mathieu ne pouvait pas taper le code sur son téléphone, 2026-12-20).
+// Déjà relié : on montre le code de cet appareil, et la case reste là pour en rejoindre un autre.
+function lierAppareil() {
+  $("syncTexte").hidden = !store.sync;
+  if (store.sync) $("syncTexte").textContent = "Code de cet appareil : " + joli(store.sync.code) + " — tapez-le sur l'autre appareil, ou tapez ici le code de l'autre appareil.";
+  $("expBox").hidden = true; $("pnlSync").hidden = false; $("syncCode").value = "";
+  scrollTo({ top: 0, behavior: "smooth" }); $("syncCode").focus();
+}
+$("syncFermer").onclick = () => { $("pnlSync").hidden = true; };
+$("syncCode").onkeydown = e => { if (e.key === "Enter") $("syncOk").click(); };
+$("syncOk").onclick = () => { $("pnlSync").hidden = true; lierAvecCode($("syncCode").value); };
+async function lierAvecCode(saisi) {
   const code = (saisi || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (store.sync && (!code || code === store.sync.code)) return;
   if (!code) {
     store.sync = { code: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => LETTRES[b % LETTRES.length]).join("") };
     syncBase = { version: 0, projets: {} }; toast("Création du code…");
     if (!(await synchroniser())) { delete store.sync; return toast("Synchronisation impossible : vérifiez la connexion internet."); }
     save(); return lierAppareil();
   }
-  if (code.length !== 12) return toast("Le code fait 12 caractères, par exemple abcd-efgh-jkmn.");
+  if (code.length !== 12) { lierAppareil(); $("syncCode").value = saisi; return toast("Le code fait 12 caractères, par exemple abcd-efgh-jkmn."); }
   toast("Recherche du code…");
   let distant;
   try { distant = await rpc("time_code_sync_lire", { p_id: "s" + code, p_cle: code }); }
