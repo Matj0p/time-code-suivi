@@ -1452,7 +1452,8 @@ $("syncCode").onkeydown = e => { if (e.key === "Enter") $("syncOk").click(); };
 $("syncOk").onclick = () => { $("pnlSync").hidden = true; lierAvecCode($("syncCode").value); };
 async function lierAvecCode(saisi) {
   const code = (saisi || "").toLowerCase().replace(/[^a-z0-9]/g, "");
-  if (store.sync && (!code || code === store.sync.code)) return;
+  // jamais de bouton muet : Mathieu tapait sans rien voir se passer (2026-12-20)
+  if (store.sync && (!code || code === store.sync.code)) { lierAppareil(); return toast(code ? "C'est le code de CET appareil : tapez-le sur l'autre appareil, ou tapez ici le code de l'autre." : "Tapez le code affiché sur l'autre appareil."); }
   if (!code) {
     store.sync = { code: Array.from(crypto.getRandomValues(new Uint8Array(12)), b => LETTRES[b % LETTRES.length]).join("") };
     syncBase = { version: 0, projets: {} }; toast("Création du code…");
