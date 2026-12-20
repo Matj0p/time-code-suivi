@@ -1383,7 +1383,8 @@ const ids = () => ({ p_id: "s" + store.sync.code, p_cle: store.sync.code });
 function fusionner(distants) {
   const L = new Map(store.projects.map(p => [p.id, pourSync(p)])), D = new Map(distants.map(p => [p.id, canon(p)])), B = syncBase.projets;
   const out = [];
-  for (const id of new Set([...L.keys(), ...D.keys()])) {
+  // L'ORDRE EN LIGNE D'ABORD : avec chacun son ordre, les deux appareils se renvoyaient la liste sans fin (2026-12-20)
+  for (const id of new Set([...D.keys(), ...L.keys()])) {
     const l = L.get(id), d = D.get(id), b = B[id];
     if (l && d) out.push(l !== b ? l : d);
     else if (l) { if (b === undefined || l !== b) out.push(l); } // nouveau ici, sinon supprimé là-bas
